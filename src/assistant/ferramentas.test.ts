@@ -58,12 +58,14 @@ describe('ferramentas do ml-analytics (buscadas em tempo de execucao)', () => {
     const cat = await catalogo();
     expect(cat.ferramentas.map((f) => f.name)).toContain('resumo_da_operacao');
     expect(cat.ferramentas.map((f) => f.name)).toContain('nf_pedidos_pendentes');
-    expect(cat.avisos).toHaveLength(0);
+    // v1.9.0: sem agenda e Notion configurados, so os avisos deles.
+    expect(cat.avisos.filter((a) => !a.includes('Google Agenda') && !a.includes('Notion'))).toHaveLength(0);
   });
 
   it('analytics fora do ar: segue com as locais e avisa o modelo', async () => {
     const cat = await catalogo();
-    expect(cat.ferramentas.length).toBe(FERRAMENTAS_LOCAIS.length);
+    // + as 3 de memoria de longo prazo (agenda e Notion so aparecem configurados).
+    expect(cat.ferramentas.length).toBe(FERRAMENTAS_LOCAIS.length + 3);
     expect(cat.avisos[0]).toContain('ml-analytics');
   });
 

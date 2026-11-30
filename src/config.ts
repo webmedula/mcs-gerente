@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.8.0 (2026-11-27)',
+  appVersion: 'gerente v1.9.0 (2026-11-30)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -83,6 +83,25 @@ export const config = {
    * minutos. MEMORIA_TROCAS=0 desliga. */
   memoriaTrocas: Number(process.env.MEMORIA_TROCAS || 10),
   memoriaMinutos: Number(process.env.MEMORIA_MINUTOS || 180),
+  /** v1.9.0: memoria de longo prazo. Sem Notion, fica neste arquivo (monte a pasta como volume para nao perder no deploy). */
+  memoriaArquivo: process.env.MEMORIA_ARQUIVO || 'data/memoria-longa.json',
+  /** Quanto da memoria de longo prazo entra em cada pergunta (caracteres). 0 desliga a memoria de longo prazo. */
+  memoriaLongaMaxChars: numero(process.env.MEMORIA_LONGA_MAX_CHARS, 4000),
+
+  // --- agenda e notas (v1.9.0) ---------------------------------------------------------------
+  /** Chave JSON da conta de servico do Google (o JSON inteiro, ou em base64). */
+  googleServiceAccountJson: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '',
+  /** Id da agenda compartilhada com a conta de servico (para a agenda principal, o e-mail do dono). */
+  googleAgendaId: (process.env.GOOGLE_AGENDA_ID || '').trim(),
+  /** Hora (0-23, Brasilia) da agenda do dia no Telegram. -1 desliga. So manda se tiver evento. */
+  agendaResumoHora: numero(process.env.AGENDA_RESUMO_HORA, 8),
+  /** Segredo da integracao interna do Notion. */
+  notionToken: (process.env.NOTION_TOKEN || '').trim(),
+  /** Link ou id da pagina do Notion compartilhada com a integracao (notas e memoria ficam dentro dela). */
+  notionPagina: (process.env.NOTION_PAGINA || '').trim(),
+  /** Opcional: link ou id de um banco ja existente para a memoria. Vazio = acha ou cria "Memoria do Gerente". */
+  notionMemoriaDb: (process.env.NOTION_MEMORIA_DB || '').trim(),
+  notionVersion: process.env.NOTION_VERSION || '2022-06-28',
 
   /** Vigia de logins (v1.4): a cada N minutos confere os logins do ML e do Tiny nos servicos e
    * avisa no Telegram so quando algo muda. 0 desliga. */

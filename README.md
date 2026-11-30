@@ -1,4 +1,20 @@
-# mcs-gerente — v1.8.0 (2026-11-27)
+# mcs-gerente — v1.9.0 (2026-11-30)
+
+> **v1.9.0:** **agenda, Notion e memória de longo prazo.** Nos sistemas da MCS o Gerente continua só lendo; agora ele
+> também escreve em três coisas do dono:
+> - **Google Agenda** (`agenda_eventos`, `agenda_criar_evento`, `agenda_alterar_evento`, `agenda_cancelar_evento`): "o que tenho
+>   amanhã?", "marca reunião com o fornecedor quinta às 15h". Acesso por **conta de serviço** (não vence como o login OAuth
+>   em modo teste): `GOOGLE_SERVICE_ACCOUNT_JSON` (o JSON da chave, puro ou em base64) + `GOOGLE_AGENDA_ID` (o e-mail da agenda),
+>   e a agenda compartilhada com o e-mail da conta de serviço em "Fazer alterações nos eventos". Trava: ele só altera ou cancela
+>   eventos que ele mesmo criou. Todo dia às `AGENDA_RESUMO_HORA` (padrão 8h; `-1` desliga) manda a agenda do dia, se tiver evento.
+> - **Notion** (`notion_buscar`, `notion_ler_pagina`, `notion_criar_nota`, `notion_acrescentar`): integração interna
+>   (`NOTION_TOKEN`) + uma página compartilhada com ela (`NOTION_PAGINA`, o link). Notas viram subpáginas dela. Não apaga página.
+> - **Memória de longo prazo** (`memoria_lembrar`, `memoria_listar`, `memoria_esquecer`): "lembra que a Bia cuida da Shopee".
+>   Os fatos entram em toda pergunta, em qualquer conversa, e sobrevivem a deploy. Com Notion, ficam no banco
+>   "Memória do Gerente" dentro da página (criado sozinho; dá pra editar por lá); sem Notion, em `MEMORIA_ARQUIVO`
+>   (padrão `data/memoria-longa.json`, precisa de volume em `/app/data`). `/memoria` no Telegram mostra o que ele lembra.
+> Testes: `GET /debug/agenda?key=...` (`&enviar=1` manda a agenda de hoje), `/debug/notion`, `/debug/memoria`.
+
 
 > **v1.8.0:** **mercado do ML.** O Gerente passa a usar as ferramentas `mercado_*` do ml-analytics (v57+): mais vendidos por
 > categoria, buscas em alta, vendedores e preços de um produto de catálogo, busca de produto e radar. Toda semana

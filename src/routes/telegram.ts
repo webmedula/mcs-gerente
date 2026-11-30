@@ -5,6 +5,7 @@ import { listarModelos, perguntar, resolverModelo } from '../assistant/conversa'
 import { catalogo } from '../assistant/ferramentas';
 import { provedorAtivo } from '../assistant/provedores';
 import { esquecer, resumoDaMemoria } from '../assistant/memoria';
+import { listarFatos, ondeFicaAMemoria } from '../assistant/memoriaLonga';
 
 /**
  * BOT DO TELEGRAM.
@@ -79,9 +80,21 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
 
+    if (texto === '/memoria') {
+      try {
+        const fatos = await listarFatos(true);
+        await enviar(chatId, fatos.length
+          ? `O que eu lembro (${fatos.length}, guardado ${ondeFicaAMemoria() === 'notion' ? 'no Notion' : 'no meu arquivo'}):\n\n${fatos.slice(0, 40).map((f) => `- ${f.fato}`).join('\n')}\n\nPara apagar: "esquece que ...".`
+          : 'Ainda nao guardei nada. Diga "lembra que ..." e eu guardo.');
+      } catch (err: any) {
+        await enviar(chatId, `Nao consegui ler a memoria: ${err?.message || err}`);
+      }
+      return;
+    }
+
     if (texto === '/start' || texto === '/ajuda') {
       await enviar(chatId,
-        `Gerente da MCS (${config.appVersion}). Consulto ml-analytics, ml-actions, tiny-pedidos-nf, a Central de Ocorrencias e o Backup do Tiny.\n\n` +
+        `Gerente da MCS (${config.appVersion}). Consulto ml-analytics, ml-actions, tiny-pedidos-nf, a Central de Ocorrencias, o Backup do Tiny e o bot de perguntas, e cuido da sua agenda, do Notion e da minha memoria.\n\n` +
         'Exemplos:\n\n' +
         '- quanto vendemos ontem em todos os canais?\n' +
         '- quais anuncios dao mais lucro?\n' +
@@ -94,9 +107,13 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
         '- o backup do Tiny esta em dia?\n' +
         '- cade o pedido 12345 no Tiny?\n' +
         '- os sistemas estao todos funcionando?\n' +
-        '- como esta a operacao hoje? o que preciso fazer?\n\n' +
-        'Eu lembro das ultimas mensagens desta conversa; /esquecer limpa.\n' +
-        'Eu so leio dados: nao emito nota, nao recrio anuncio e nao altero preco nem estoque.');
+        '- como esta a operacao hoje? o que preciso fazer?\n' +
+        '- o que tenho na agenda amanha?\n' +
+        '- marca reuniao com o fornecedor quinta as 15h\n' +
+        '- salva no Notion um resumo das devolucoes do mes\n' +
+        '- lembra que a Bia cuida das ocorrencias da Shopee\n\n' +
+        'Eu lembro das ultimas mensagens desta conversa (/esquecer limpa) e guardo para sempre o que voce pedir para lembrar (/memoria mostra).\n' +
+        'Nos sistemas da MCS eu so leio dados: nao emito nota, nao recrio anuncio e nao altero preco nem estoque. Escrevo so na sua agenda, no Notion e na minha memoria.');
       return;
     }
 
