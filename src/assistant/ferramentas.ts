@@ -1,5 +1,6 @@
 import { chamar, limitarResultado, NomeSistema, sistemas } from '../sistemas';
 import { logger } from '../logger';
+import { ferramentasPessoaisAtivas, FERRAMENTAS_PESSOAIS } from './ferramentasPessoais';
 
 /**
  * FERRAMENTAS DO GERENTE (v1 — somente leitura).
@@ -1184,7 +1185,7 @@ async function ferramentasDoAnalytics(forcar = false): Promise<DefinicaoDeFerram
   if (!forcar && cacheAnalytics && Date.now() - cacheAnalytics.em < CACHE_ANALYTICS_MS) return cacheAnalytics.ferramentas;
   try {
     const r = await chamar('analytics', '/api/assistente/ferramentas', { timeoutMs: 8000 });
-    const locais = new Set(FERRAMENTAS_LOCAIS.map((f) => f.definicao.name));
+    const locais = new Set([...FERRAMENTAS_LOCAIS, ...FERRAMENTAS_PESSOAIS].map((f) => f.definicao.name));
     const lista: DefinicaoDeFerramenta[] = (r?.ferramentas ?? []).filter((f: any) => {
       // Nome repetido quebraria a chamada ao modelo. A local vence e o conflito vai pro log.
       if (locais.has(f?.name)) {
@@ -1232,10 +1233,13 @@ export async function catalogo(forcar = false): Promise<CatalogoDeFerramentas> {
     avisos.push('O bot de perguntas nao esta ligado ao Gerente (falta BOT_BASE_URL). A contagem de perguntas vem do ml-analytics.');
   }
   const locais = FERRAMENTAS_LOCAIS.filter((f) => !(semOcorrencias && f.sistema === 'ocorrencias') && !(semBackup && f.sistema === 'backup') && !(semBot && f.sistema === 'bot'));
+  // v1.9.0: agenda, Notion e memoria de longo prazo.
+  const pessoais = ferramentasPessoaisAtivas();
+  avisos.push(...pessoais.avisos);
   const porSistema: Record<string, string[]> = { analytics: doAnalytics.map((f) => f.name) };
-  for (const f of locais) (porSistema[f.sistema] ??= []).push(f.definicao.name);
+  for (const f of [...locais, ...pessoais.ativas]) (porSistema[f.sistema] ??= []).push(f.definicao.name);
   return {
-    ferramentas: [...doAnalytics, ...locais.map((f) => f.definicao)],
+    ferramentas: [...doAnalytics, ...locais.map((f) => f.definicao), ...pessoais.ativas.map((f) => f.definicao)],
     avisos,
     porSistema,
   };
@@ -1244,6 +1248,12 @@ export async function catalogo(forcar = false): Promise<CatalogoDeFerramentas> {
 export async function executarFerramenta(nome: string, entrada: any): Promise<unknown> {
   const local = FERRAMENTAS_LOCAIS.find((f) => f.definicao.name === nome);
   if (local) return limitarResultado(await local.executar(entrada ?? {}));
+  const pessoal = FERRAMENTAS_PESSOAIS.find((f) => f.definicao.name === nome);
+  if (pessoal) {
+    // So executa se estiver ativa agora (agenda/Notion configurados): o modelo nao chama o que nao viu.
+    if (!ferramentasPessoaisAtivas().ativas.includes(pessoal)) return { erro: `${nome}: ${pessoal.sistema === 'agenda' ? 'Google Agenda' : 'Notion'} nao configurado no Gerente.` };
+    return limitarResultado(await pessoal.executar(entrada ?? {}));
+  }
 
   const doAnalytics = await ferramentasDoAnalytics();
   if (doAnalytics.some((f) => f.name === nome)) {

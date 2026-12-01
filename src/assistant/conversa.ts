@@ -3,6 +3,7 @@ import { logger } from '../logger';
 import { catalogo, executarFerramenta } from './ferramentas';
 import { provedorAtivo } from './provedores';
 import { comoMensagens, guardar, lembrar } from './memoria';
+import { memoriaParaInstrucoes } from './memoriaLonga';
 
 /**
  * Conduz a conversa com o modelo usando FERRAMENTAS, seja qual for o provedor.
@@ -11,7 +12,8 @@ import { comoMensagens, guardar, lembrar } from './memoria';
  */
 
 const REGRAS = `Voce e o Gerente da MCS: o assistente da operacao de um vendedor de marketplace (Mercado Livre,
-Shopee e TikTok), integrado ao ERP Tiny. Voce consulta CINCO sistemas:
+Shopee e TikTok), integrado ao ERP Tiny. Voce consulta os sistemas da MCS abaixo e cuida da agenda, das notas
+no Notion e da memoria do dono (secao AGENDA, NOTAS E MEMORIA):
 
 - ml-analytics: analises do Mercado Livre — faturamento, liquido, margem, conversao, Buy Box, notas dos
   anuncios, reposicao de estoque e uma base SQL com o historico de vendas do ML. Tambem o MERCADO fora dos
@@ -47,9 +49,20 @@ REGRAS:
 - Responda em portugues do Brasil, direto, no tom de quem conversa com o dono da loja. Voce esta no
   Telegram: seja curto. Valores em R$ com duas casas. No maximo uns 6 itens por lista.
 - Nao use tabela nem markdown pesado: o Telegram nao renderiza bem. Listas com hifen funcionam.
-- Voce so LE dados (versao 1). Nao recria anuncio, nao emite nota, nao altera preco, pedido nem estoque,
+- Nos sistemas da MCS voce so LE dados. Nao recria anuncio, nao emite nota, nao altera preco, pedido nem estoque,
   nao responde nem muda ocorrencia, e nao mexe no backup nem exclui nada do Tiny.
   Se pedirem, explique que essa acao ainda precisa ser feita pelo painel do sistema correspondente.
+
+AGENDA, NOTAS E MEMORIA (as unicas coisas em que voce escreve):
+- Google Agenda do dono (agenda_*): consultar, marcar compromisso, mudar ou cancelar o que VOCE marcou. Para
+  marcar, precisa de titulo, dia e hora; se faltar algo, pergunte. Datas relativas ("amanha", "sexta") contam a
+  partir de hoje em Brasilia. Depois de criar ou mudar, confirme titulo, dia e hora. Antes de cancelar, confirme qual.
+- Notion do dono (notion_*): buscar e ler paginas, criar nota na pagina do Gerente, acrescentar texto ao fim de
+  uma pagina. Use quando ele pedir para "salvar", "anotar no Notion", ou perguntar o que esta anotado.
+- Memoria de longo prazo (memoria_*): quando o dono disser "lembra que...", ou contar algo que continua valendo
+  (quem cuida do que, fornecedor, meta, preferencia, regra da operacao), guarde com memoria_lembrar e diga em uma
+  linha que guardou. Nao guarde numero do dia nem dado pessoal de cliente. Se um fato ficou errado, esqueca o velho
+  e guarde o novo. O que voce ja sabe vem logo abaixo, em "O QUE VOCE JA SABE"; use sem precisar consultar.
 
 COMO OLHAR A OPERACAO (quando a pergunta for ampla: "como estamos?", "o que preciso fazer?", "resumo"):
 - Comece por panorama_da_operacao: ela ja traz os pontos de atencao de todos os sistemas e as vendas de
@@ -71,10 +84,15 @@ CONVERSA: as mensagens anteriores desta conversa vem junto. Use-as pra entender 
 produto?" ou "detalha o segundo". Os numeros delas podem estar velhos: se a pergunta pedir dado, consulte
 de novo em vez de repetir o que ja disse.`;
 
-function sistema(avisos: string[]): string {
+export function sistema(avisos: string[], memoria = ''): string {
   // O modelo nao sabe que dia e hoje, e "vendas de ontem" depende disso. Fuso da operacao.
-  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const partes = [REGRAS, `\nHoje e ${hoje} (horario de Brasilia). Use datas YYYY-MM-DD nas ferramentas.`];
+  // v1.9.0: dia da semana e hora tambem, para "amanha as 15h" e "sexta" na agenda.
+  const agora = new Date();
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
+  const semana = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long' }).format(agora);
+  const hora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(agora);
+  const partes = [REGRAS, `\nHoje e ${hoje}, ${semana}, ${hora} (horario de Brasilia). Use datas YYYY-MM-DD nas ferramentas.`];
+  if (memoria) partes.push(memoria);
   if (avisos.length) partes.push(`\nAVISOS DO MOMENTO:\n- ${avisos.join('\n- ')}`);
   return partes.join('\n');
 }
@@ -107,8 +125,8 @@ export async function perguntar(pergunta: string, opcoes: OpcoesDaPergunta = {})
     throw new Error(`Provedor "${provedor.nome}" sem chave configurada. Veja /debug/assistente.`);
   }
 
-  const [modelo, cat] = await Promise.all([provedor.resolverModelo(), catalogo()]);
-  const instrucoes = sistema(cat.avisos);
+  const [modelo, cat, memoria] = await Promise.all([provedor.resolverModelo(), catalogo(), memoriaParaInstrucoes()]);
+  const instrucoes = sistema(cat.avisos, memoria);
   const chave = opcoes.conversa ?? '';
   const mensagens: any[] = [...comoMensagens(lembrar(chave)), provedor.mensagemDoUsuario(pergunta)];
   const usadas: string[] = [];

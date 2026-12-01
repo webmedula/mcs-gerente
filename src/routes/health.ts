@@ -1,6 +1,8 @@
 import { FastifyInstance } from 'fastify';
 import { config } from '../config';
 import { sistemas } from '../sistemas';
+import { agendaConfigurada } from '../integracoes/google';
+import { notionConfigurado } from '../integracoes/notion';
 
 export async function healthRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -18,6 +20,8 @@ export async function healthRoutes(app: FastifyInstance): Promise<void> {
         Object.values(s).map((x) => [x.rotulo, { url: !!x.baseUrl, chave: !!x.apiKey }]),
       ),
       telegram: !!config.telegramBotToken,
+      googleAgenda: agendaConfigurada(),
+      notion: notionConfigurado(),
     };
   });
 }
