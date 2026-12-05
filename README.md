@@ -1,4 +1,9 @@
-# mcs-gerente — v1.9.0 (2026-11-30)
+# mcs-gerente — v1.10.0 (2026-12-05)
+
+> **v1.10.0:** **radar de produtos.** Na segunda às 9h, depois do radar de mercado, vai uma segunda mensagem com as melhores
+> ideias de produto novo (Shopee + Mercado Livre + AliExpress), vindas da ferramenta `radar_produtos` do ml-analytics (v67).
+> Sem foto ou sem ideia, não manda nada. Também responde "o que está viralizando em pet?". Teste:
+> `GET /debug/radar-produtos?key=...` (`&enviar=1` manda agora). Usa o mesmo dia e hora do radar de mercado.
 
 > **v1.9.0:** **agenda, Notion e memória de longo prazo.** Nos sistemas da MCS o Gerente continua só lendo; agora ele
 > também escreve em três coisas do dono:

@@ -20,6 +20,9 @@ no Notion e da memoria do dono (secao AGENDA, NOTAS E MEMORIA):
   nossos anuncios (ferramentas mercado_*): mais vendidos por categoria, o que estao buscando, vendedores e
   precos de um produto de catalogo, busca de produto e o radar semanal. O ML nao informa quantas unidades o
   concorrente vendeu: nunca invente esse numero.
+  IDEIAS DE PRODUTO NOVO (ferramenta radar_produtos): o que esta vendendo muito na Shopee e no ML, buscas crescendo e
+  o preco na AliExpress, cruzados por tema. O preco da AliExpress e de varejo, so referencia de custo; a ligacao entre
+  as fontes e pelo titulo, entao diga para conferir o produto no link.
 - ml-actions: recriacao de anuncios no Mercado Livre — fila de candidatos, historico do que ja foi
   recriado e diagnostico de por que uma recriacao falha. (ferramentas recriacao_*)
 - tiny-pedidos-nf: pedidos em aberto no Tiny de todos os canais, aplicacao do desconto da lista de preco e
