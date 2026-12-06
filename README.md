@@ -1,4 +1,19 @@
-# mcs-gerente — v1.10.0 (2026-12-05)
+# mcs-gerente — v1.11.0 (2026-12-06)
+
+> **v1.11.0:** **chat "Perguntar à IA" dentro dos painéis.** O botão do menu lateral (`mcs-menu.js` v2.1.0) abre, do lado
+> direito de qualquer painel, a página `GET /chat` deste serviço. O chat sabe em que tela a pessoa está e:
+> - **explica telas e processos** a partir do **manual dos sistemas** em `manual/*.md` (uma seção `## [id] Título` por tela;
+>   o id é `sistema` ou `sistema#aba`). Só o índice e a seção da tela aberta vão em cada pergunta; o resto o modelo lê com
+>   a ferramenta `manual_ler`. Para mudar o que a IA explica, edite esses arquivos;
+> - **responde com dados** e **dá dicas** usando as mesmas ferramentas do Telegram, só leitura.
+>
+> **Login = e-mail e senha da Central de Ocorrências** (precisa da Central 1.32.0, rota `/api/admin/ia/conferir-login`, com a
+> mesma `OCORRENCIAS_API_KEY`). Perfil **Gerente** vê tudo que o Gerente lê; **Atendimento** só atendimento e expedição, sem
+> faturamento, margem nem custo. Agenda, Notion e memória de longo prazo continuam só no Telegram do dono.
+> Variáveis: `CHAT_SEGREDO` (assina o login; vazio usa a `SERVICE_API_KEY`), `CHAT_HORAS` (validade do login, padrão 24),
+> `CHAT_LIMITE_DIA` (perguntas por pessoa por dia, padrão 80; 0 = sem teto), `CHAT_ORIGENS` (quem pode abrir o chat dentro de
+> si, padrão `https://*.mcs.ind.br https://mcs.ind.br`). Rotas: `GET /chat`, `POST /chat/api/entrar`, `GET /chat/api/eu`,
+> `POST /chat/api/perguntar`, `POST /chat/api/esquecer`.
 
 > **v1.10.0:** **radar de produtos.** Na segunda às 9h, depois do radar de mercado, vai uma segunda mensagem com as melhores
 > ideias de produto novo (Shopee + Mercado Livre + AliExpress), vindas da ferramenta `radar_produtos` do ml-analytics (v67).

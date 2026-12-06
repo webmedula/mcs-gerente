@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistente MCS</title>
+<link rel="stylesheet" href="/chat/chat.css">
+</head>
+<body data-origens="{{ORIGENS}}">
+<header class="topo" id="topo">
+  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+  <strong>Assistente MCS</strong>
+</header>
+
+<main id="entrar" class="entrar" hidden>
+  <h1>Pergunte sobre os sistemas</h1>
+  <p class="suave">Explico cada tela, tiro dúvidas dos processos e dou dicas com os dados da operação.</p>
+  <form id="form-entrar" novalidate>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="senha">Senha</label>
+    <input id="senha" type="password" autocomplete="current-password" required>
+    <button type="submit" class="botao" id="botao-entrar">Entrar</button>
+    <p class="erro" id="erro-entrar" role="alert"></p>
+  </form>
+  <p class="suave pequeno">Use o mesmo e-mail e senha da Central de Ocorrências.</p>
+</main>
+
+<main id="chat" class="chat" hidden>
+  <div class="contexto" id="contexto" aria-live="polite"></div>
+  <div class="mensagens" id="mensagens" role="log" aria-live="polite" aria-label="Conversa com o assistente"></div>
+  <div class="sugestoes" id="sugestoes"></div>
+  <form class="caixa" id="form-pergunta">
+    <label class="sr" for="pergunta">Sua pergunta</label>
+    <textarea id="pergunta" rows="1" placeholder="Pergunte sobre esta tela ou a operação…" maxlength="2000"></textarea>
+    <button type="submit" class="enviar" id="enviar" aria-label="Enviar pergunta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg></button>
+  </form>
+  <div class="pe">
+    <span id="quem"></span>
+    <span><button type="button" class="link" id="nova">Nova conversa</button> · <button type="button" class="link" id="sair">Sair</button></span>
+  </div>
+</main>
+<script src="/chat/chat.js"></script>
+</body>
+</html>

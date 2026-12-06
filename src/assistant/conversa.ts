@@ -4,6 +4,8 @@ import { catalogo, executarFerramenta } from './ferramentas';
 import { provedorAtivo } from './provedores';
 import { comoMensagens, guardar, lembrar } from './memoria';
 import { memoriaParaInstrucoes } from './memoriaLonga';
+import { FERRAMENTA_MANUAL, executarManual, manualParaInstrucoes } from './manual';
+import type { DefinicaoDeFerramenta } from './ferramentas';
 
 /**
  * Conduz a conversa com o modelo usando FERRAMENTAS, seja qual for o provedor.
@@ -116,9 +118,65 @@ export interface RespostaDoAssistente {
   modelo: string;
 }
 
+export type PerfilDoPainel = 'gerente' | 'atendimento';
+
+/** v1.11.0: pergunta feita pelo chat "Perguntar a IA" de um painel (e nao pelo Telegram do dono). */
+export interface PerguntaDoPainel {
+  /** Tela aberta, como o menu lateral manda: sistema ou sistema#aba (ex.: analytics#operacao). */
+  tela: string;
+  nomeDaTela?: string;
+  /** Perfil da pessoa na Central de Ocorrencias (o login do chat e o da Central). */
+  perfil: PerfilDoPainel;
+  nome: string;
+}
+
 export interface OpcoesDaPergunta {
   /** Chave da conversa (chat id do Telegram). Sem ela, a pergunta vai sem memoria e nao e guardada. */
   conversa?: string;
+  /** Veio do chat dos paineis: outras regras, manual da tela e ferramentas conforme o perfil. */
+  painel?: PerguntaDoPainel;
+}
+
+/**
+ * Ferramentas do perfil Atendimento no chat dos paineis: atendimento e expedicao, sem faturamento, margem, custo
+ * nem financeiro (a Central esconde isso desse perfil, entao a IA tambem). O perfil Gerente ve tudo que o Gerente le.
+ */
+export const FERRAMENTAS_DO_ATENDIMENTO = new Set([
+  'estado_dos_sistemas',
+  'ml_perguntas_sem_resposta',
+  'recriacao_candidatos', 'recriacao_historico', 'recriacao_formas',
+  'nf_pedidos_pendentes', 'nf_processados', 'nf_lotes', 'nf_buscar_pedido',
+  'ocorrencias_lista', 'ocorrencias_detalhe', 'ocorrencias_devolucoes', 'ocorrencias_equipe',
+  'bot_perguntas_estado',
+  'backup_tiny_estado',
+  'manual_ler',
+]);
+
+/** Agenda, Notion e memoria de longo prazo sao do dono, no Telegram: ficam fora do chat dos paineis. */
+const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_)/;
+
+export function ferramentasDoPainel(todas: DefinicaoDeFerramenta[], perfil: PerfilDoPainel): DefinicaoDeFerramenta[] {
+  const base = todas.filter((f) => !SO_NO_TELEGRAM.test(f.name));
+  const comManual = [...base, FERRAMENTA_MANUAL];
+  return perfil === 'gerente' ? comManual : comManual.filter((f) => FERRAMENTAS_DO_ATENDIMENTO.has(f.name));
+}
+
+export function regrasDoPainel(p: PerguntaDoPainel): string {
+  const linhas = [
+    `\nCANAL: CHAT DOS PAINEIS (botao "Perguntar a IA" dentro dos sistemas da MCS). Quem pergunta: ${p.nome || 'alguem da equipe'}, perfil ${p.perfil === 'gerente' ? 'Gerente' : 'Atendimento'}.`,
+    '- Isto vale no lugar das regras de Telegram acima: aqui pode usar markdown simples (**negrito**, listas com hifen, titulo curto com ###). Sem tabela. Continue curto: no maximo uns 8 itens por lista.',
+    '- Tres tipos de pergunta:',
+    '  1) Como funciona, como faco, o que significa, para que serve: responda pelo MANUAL abaixo (a secao da tela aberta ja esta aqui; outras com manual_ler). Explique em passos curtos, com o nome dos botoes como aparecem na tela. Se o manual nao cobre, diga que nao sabe e sugira perguntar ao gerente. Nao invente botao, regra nem tela.',
+    '  2) Dados (quanto, quais, cade): use as ferramentas, como no Telegram.',
+    '  3) Dicas, o que melhorar, o que fazer agora, "o que precisa de atencao aqui": consulte os dados ligados a tela aberta (ex.: Operacao -> anuncios_precisando_atencao; Promocoes -> promocoes_do_ml; Devolucoes -> ocorrencias_devolucoes; Pedidos & NF -> nf_pedidos_pendentes) e de no maximo 3 sugestoes, cada uma com o numero que a sustenta e onde fazer.',
+    '- Quando a resposta pede outra tela, diga o caminho no menu lateral (ex.: "Produtos e estoque > Custos").',
+    '- Voce nao clica nem muda nada nos sistemas. Para acoes, explique onde e como a pessoa faz.',
+    '- Sem dado pessoal de cliente alem do necessario (nome e protocolo do caso bastam).',
+  ];
+  if (p.perfil === 'atendimento') {
+    linhas.push('- PERFIL ATENDIMENTO: esta pessoa nao ve valores de venda, faturamento, margem, custo, lucro nem a conta da venda (a Central esconde isso dela). Nao informe esses numeros mesmo que aparecam num resultado: diga que e informacao do gerente. Voce so tem as ferramentas de atendimento e expedicao.');
+  }
+  return linhas.join('\n');
 }
 
 /** Roda a conversa ate o modelo parar de pedir ferramenta, com teto de passos. */
@@ -128,14 +186,24 @@ export async function perguntar(pergunta: string, opcoes: OpcoesDaPergunta = {})
     throw new Error(`Provedor "${provedor.nome}" sem chave configurada. Veja /debug/assistente.`);
   }
 
-  const [modelo, cat, memoria] = await Promise.all([provedor.resolverModelo(), catalogo(), memoriaParaInstrucoes()]);
-  const instrucoes = sistema(cat.avisos, memoria);
+  const painel = opcoes.painel;
+  // A memoria de longo prazo e do dono: no painel so entra para o perfil Gerente.
+  const [modelo, cat, memoria] = await Promise.all([
+    provedor.resolverModelo(),
+    catalogo(),
+    !painel || painel.perfil === 'gerente' ? memoriaParaInstrucoes() : Promise.resolve(''),
+  ]);
+  const ferramentas = painel ? ferramentasDoPainel(cat.ferramentas, painel.perfil) : cat.ferramentas;
+  const permitidas = new Set(ferramentas.map((f) => f.name));
+  const instrucoes = painel
+    ? [sistema(cat.avisos, memoria), regrasDoPainel(painel), manualParaInstrucoes(painel.tela, painel.nomeDaTela)].join('\n')
+    : sistema(cat.avisos, memoria);
   const chave = opcoes.conversa ?? '';
   const mensagens: any[] = [...comoMensagens(lembrar(chave)), provedor.mensagemDoUsuario(pergunta)];
   const usadas: string[] = [];
 
   for (let passo = 1; passo <= config.assistenteMaxPassos; passo++) {
-    const r = await provedor.conversar(mensagens, modelo, instrucoes, cat.ferramentas);
+    const r = await provedor.conversar(mensagens, modelo, instrucoes, ferramentas);
 
     if (r.chamadas.length === 0) {
       const texto = r.texto || 'Nao consegui formular uma resposta.';
@@ -157,7 +225,10 @@ export async function perguntar(pergunta: string, opcoes: OpcoesDaPergunta = {})
         usadas.push(chamada.nome);
         let saida: unknown;
         try {
-          saida = await executarFerramenta(chamada.nome, chamada.entrada);
+          // O modelo so chama o que viu, mas a trava fica aqui tambem (perfil Atendimento no painel).
+          if (!permitidas.has(chamada.nome)) saida = { erro: `Ferramenta ${chamada.nome} nao disponivel neste chat.` };
+          else if (chamada.nome === 'manual_ler') saida = executarManual(chamada.entrada);
+          else saida = await executarFerramenta(chamada.nome, chamada.entrada);
         } catch (err: any) {
           // Erro vira resultado, nao excecao: o modelo explica a falha ao usuario.
           saida = { erro: err?.message || String(err) };

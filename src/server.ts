@@ -10,6 +10,7 @@ import { healthRoutes } from './routes/health';
 import { telegramRoutes } from './routes/telegram';
 import { sistemasRoutes } from './routes/sistemas';
 import { diagnosticoRoutes } from './routes/diagnostico';
+import { chatRoutes } from './routes/chat';
 
 export function buildServer() {
   const app = Fastify({ logger: false });
@@ -51,6 +52,7 @@ export function buildServer() {
   app.register(telegramRoutes);
   app.register(sistemasRoutes);
   app.register(diagnosticoRoutes);
+  app.register(chatRoutes);
   app.register(avisoPromocoesRoutes);
   app.register(vigiaRoutes);
   app.register(saudeProdutoRoutes);
