@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.10.0 (2026-12-05)',
+  appVersion: 'gerente v1.11.0 (2026-12-06)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -87,6 +87,16 @@ export const config = {
   memoriaArquivo: process.env.MEMORIA_ARQUIVO || 'data/memoria-longa.json',
   /** Quanto da memoria de longo prazo entra em cada pergunta (caracteres). 0 desliga a memoria de longo prazo. */
   memoriaLongaMaxChars: numero(process.env.MEMORIA_LONGA_MAX_CHARS, 4000),
+
+  // --- chat dos paineis (v1.11.0) -------------------------------------------------------------
+  /** Assina o login do chat "Perguntar a IA". Vazio = usa a SERVICE_API_KEY. Sem nenhuma das duas, o chat fica desligado. */
+  chatSegredo: (process.env.CHAT_SEGREDO || process.env.SERVICE_API_KEY || '').trim(),
+  /** Quantas horas o login do chat vale (depois pede e-mail e senha de novo). */
+  chatHoras: numero(process.env.CHAT_HORAS, 24),
+  /** Teto de perguntas por pessoa por dia (cada pergunta custa uma chamada de IA). 0 = sem teto. */
+  chatLimiteDia: numero(process.env.CHAT_LIMITE_DIA, 80),
+  /** Sites que podem abrir o chat dentro deles (frame-ancestors), separados por espaco ou virgula. */
+  chatOrigens: (process.env.CHAT_ORIGENS || 'https://*.mcs.ind.br https://mcs.ind.br').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean),
 
   // --- agenda e notas (v1.9.0) ---------------------------------------------------------------
   /** Chave JSON da conta de servico do Google (o JSON inteiro, ou em base64). */

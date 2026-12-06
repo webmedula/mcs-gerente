@@ -13,5 +13,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
+# v1.11.0: manual dos sistemas (base do chat dos paineis) e a pagina do chat
+COPY manual ./manual
+COPY chat ./chat
 EXPOSE 3020
 CMD ["node", "dist/index.js"]
