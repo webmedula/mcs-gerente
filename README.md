@@ -1,4 +1,13 @@
-# mcs-gerente — v1.11.0 (2026-12-06)
+# mcs-gerente — v1.12.0 (2026-12-08)
+
+> **v1.12.0:** **aviso de qualidade.** Quando a Central (1.34.0) confere uma devolução como "Voltou com defeito de
+> funcionamento", o Gerente manda no Telegram, para os chats de `QUALIDADE_CHAT_IDS` (ex.: quem fala com o fabricante),
+> produto, SKU, lote, motivo, risco, análise e o link do caso. Confere a cada `QUALIDADE_MINUTOS` (padrão 15; 0 desliga) a
+> rota `GET /api/admin/qualidade/casos` (sem dado do cliente) e lembra quem já foi avisado em `QUALIDADE_ARQUIVO`
+> (padrão `data/qualidade-avisados.json`; use volume). Link do caso: `OCORRENCIAS_LINK_BASE` (padrão
+> `https://atendimento.mcs.ind.br`). Para cadastrar a pessoa: ela manda `/start` ao bot, recebe o chat id e esse número
+> vai em `QUALIDADE_CHAT_IDS`. Quem está só nessa lista recebe os avisos mas não conversa com o bot. `/debug/qualidade`
+> mostra o estado (`?rodar=1` confere na hora).
 
 > **v1.11.0:** **chat "Perguntar à IA" dentro dos painéis.** O botão do menu lateral (`mcs-menu.js` v2.1.0) abre, do lado
 > direito de qualquer painel, a página `GET /chat` deste serviço. O chat sabe em que tela a pessoa está e:

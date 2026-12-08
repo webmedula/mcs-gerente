@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.11.0 (2026-12-06)',
+  appVersion: 'gerente v1.12.0 (2026-12-08)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -116,6 +116,15 @@ export const config = {
   /** Vigia de logins (v1.4): a cada N minutos confere os logins do ML e do Tiny nos servicos e
    * avisa no Telegram so quando algo muda. 0 desliga. */
   vigiaMinutos: Number(process.env.VIGIA_MINUTOS || 30),
+
+  /** v1.12.0: aviso de qualidade. Chats (separados por virgula) que recebem os casos de "defeito de
+   * funcionamento" da Central para falar com o fabricante (ex.: o Rodolfo). So recebem aviso: nao
+   * conversam com o bot (para isso precisam estar tambem em TELEGRAM_CHAT_IDS). */
+  qualidadeChatIds: (process.env.QUALIDADE_CHAT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  qualidadeMinutos: Number(process.env.QUALIDADE_MINUTOS ?? 15),
+  qualidadeArquivo: process.env.QUALIDADE_ARQUIVO || 'data/qualidade-avisados.json',
+  /** Endereco publico do painel da Central, para o link do caso no aviso. */
+  ocorrenciasLinkBase: semBarraFinal(process.env.OCORRENCIAS_LINK_BASE || 'https://atendimento.mcs.ind.br'),
 
   // --- Telegram ------------------------------------------------------------------------------
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',

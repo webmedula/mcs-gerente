@@ -7,6 +7,7 @@ import { startVigia } from './vigia';
 import { startRelatorioSaude } from './saudeProduto';
 import { startRadarMercado } from './radarMercado';
 import { startAgendaDoDia } from './agendaDoDia';
+import { startAvisoQualidade } from './avisoQualidade';
 
 async function main(): Promise<void> {
   const app = buildServer();
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
   startRelatorioSaude();
   startRadarMercado();
   startAgendaDoDia();
+  startAvisoQualidade();
   if (!config.serviceApiKey) logger.warn('[SEGURANCA] SERVICE_API_KEY vazia: rotas /debug/* ficam desligadas.');
 }
 
