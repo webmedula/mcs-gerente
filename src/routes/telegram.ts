@@ -70,6 +70,12 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
       logger.warn(`[TELEGRAM] Mensagem de chat nao autorizado: ${chatId}`);
       if (config.telegramChatIds.length === 0) {
         await enviar(chatId, `Bot ainda nao liberado. Seu chat id e: ${chatId}\n\nColoque esse numero na variavel TELEGRAM_CHAT_IDS do servico e reinicie.`);
+      } else if (config.qualidadeChatIds.includes(chatId)) {
+        // v1.12.0: quem so recebe os avisos de qualidade (ex.: o Rodolfo) nao conversa com o bot
+        await enviar(chatId, 'Por aqui eu so mando os avisos de produtos que voltaram com defeito de funcionamento. Os detalhes e a tratativa ficam na Central de Ocorrencias.');
+      } else if (texto === '/start' || texto === '/meuid') {
+        // v1.12.0: para cadastrar alguem nos avisos de qualidade, a pessoa manda /start e repassa o numero
+        await enviar(chatId, `Seu chat id e: ${chatId}\n\nPasse esse numero para o responsavel pelo Gerente da MCS.`);
       }
       return;
     }

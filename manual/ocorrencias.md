@@ -45,6 +45,13 @@ Devoluções do Mercado Livre. Em **Para tratar** ficam as bipadas, trazidas par
 - Depois de conferir: botão de **entrada no estoque do Tiny** (manual) para as unidades boas e criar a **nota de
   entrada da devolução** no Tiny (natureza devolução de venda dentro do estado; revise no Tiny antes de emitir).
 - Etiqueta da devolução: só entra na conta o que o ML cobrou no faturamento ou o que a equipe digitou.
+- **Análise de qualidade (Inmetro)**: em "Como o produto voltou", escolher **Voltou com defeito de funcionamento** abre o
+  quadro com modelo/lote, risco à segurança (Sim/Não/Em análise), solução ao consumidor, análise do defeito, tratativa com
+  o fabricante (inclui "Ação corretiva implementada"), ação corretiva e verificação de eficácia, e **arquivos da tratativa
+  com o fornecedor** (conversas, e-mails, laudos; enviam na hora). Risco "Sim": separar o produto. Cada mudança fica no
+  **Histórico da tratativa**, guardado por pelo menos 1 ano (o caso não pode ser excluído antes; "Remover" arquivo só tira
+  da lista). Botões **Relatório de qualidade** e **Histórico de qualidade** na aba Devoluções baixam planilhas para o
+  Inmetro. O Gerente avisa no Telegram quem fala com o fabricante quando aparece um caso novo.
 Dica: bipe assim que o pacote chegar; caso parado em "Para tratar" sem conferência segura o desfecho e o custo.
 
 ## [ocorrencias#equipe] Equipe (só gerente)

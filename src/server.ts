@@ -4,6 +4,7 @@ import { vigiaRoutes } from './vigia';
 import { saudeProdutoRoutes } from './saudeProduto';
 import { radarMercadoRoutes } from './radarMercado';
 import { agendaDoDiaRoutes } from './agendaDoDia';
+import { qualidadeRoutes } from './avisoQualidade';
 import { config } from './config';
 import { logger } from './logger';
 import { healthRoutes } from './routes/health';
@@ -58,6 +59,7 @@ export function buildServer() {
   app.register(saudeProdutoRoutes);
   app.register(radarMercadoRoutes);
   app.register(agendaDoDiaRoutes);
+  app.register(qualidadeRoutes);
 
   app.setErrorHandler((err, _req, reply) => {
     logger.error('Erro nao tratado:', err.message, err.stack);
