@@ -58,8 +58,8 @@ describe('ferramentas do ml-analytics (buscadas em tempo de execucao)', () => {
     const cat = await catalogo();
     expect(cat.ferramentas.map((f) => f.name)).toContain('resumo_da_operacao');
     expect(cat.ferramentas.map((f) => f.name)).toContain('nf_pedidos_pendentes');
-    // v1.9.0: sem agenda e Notion configurados, so os avisos deles.
-    expect(cat.avisos.filter((a) => !a.includes('Google Agenda') && !a.includes('Notion'))).toHaveLength(0);
+    // v1.9.0/v1.13.0: sem agenda, Notion e Instagram configurados, so os avisos deles.
+    expect(cat.avisos.filter((a) => !a.includes('Google Agenda') && !a.includes('Instagram') && !a.includes('Notion'))).toHaveLength(0);
   });
 
   it('analytics fora do ar: segue com as locais e avisa o modelo', async () => {

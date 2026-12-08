@@ -1,6 +1,6 @@
 import { chamar, limitarResultado, NomeSistema, sistemas } from '../sistemas';
 import { logger } from '../logger';
-import { ferramentasPessoaisAtivas, FERRAMENTAS_PESSOAIS } from './ferramentasPessoais';
+import { ContextoDaFerramenta, ferramentasPessoaisAtivas, FERRAMENTAS_PESSOAIS } from './ferramentasPessoais';
 
 /**
  * FERRAMENTAS DO GERENTE (v1 — somente leitura).
@@ -1245,14 +1245,15 @@ export async function catalogo(forcar = false): Promise<CatalogoDeFerramentas> {
   };
 }
 
-export async function executarFerramenta(nome: string, entrada: any): Promise<unknown> {
+export async function executarFerramenta(nome: string, entrada: any, contexto: ContextoDaFerramenta = {}): Promise<unknown> {
   const local = FERRAMENTAS_LOCAIS.find((f) => f.definicao.name === nome);
   if (local) return limitarResultado(await local.executar(entrada ?? {}));
   const pessoal = FERRAMENTAS_PESSOAIS.find((f) => f.definicao.name === nome);
   if (pessoal) {
     // So executa se estiver ativa agora (agenda/Notion configurados): o modelo nao chama o que nao viu.
-    if (!ferramentasPessoaisAtivas().ativas.includes(pessoal)) return { erro: `${nome}: ${pessoal.sistema === 'agenda' ? 'Google Agenda' : 'Notion'} nao configurado no Gerente.` };
-    return limitarResultado(await pessoal.executar(entrada ?? {}));
+    const rotulo = { agenda: 'Google Agenda', notion: 'Notion', instagram: 'Instagram', memoria: 'Memoria' }[pessoal.sistema];
+    if (!ferramentasPessoaisAtivas().ativas.includes(pessoal)) return { erro: `${nome}: ${rotulo} nao configurado no Gerente.` };
+    return limitarResultado(await pessoal.executar(entrada ?? {}, contexto));
   }
 
   const doAnalytics = await ferramentasDoAnalytics();

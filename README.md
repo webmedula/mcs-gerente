@@ -1,4 +1,22 @@
-# mcs-gerente — v1.12.0 (2026-12-08)
+# mcs-gerente — v1.13.0 (2026-12-08)
+
+> **v1.13.0:** **posts no Instagram pelo Telegram.** O dono manda foto(s) ou vídeo ao bot (álbum vira carrossel, vídeo
+> sozinho vira reels) e pede "posta com a legenda X" (agora, ou "sexta às 18h"). A IA chama `instagram_preparar_post`,
+> que manda a **prévia** (fotos, legenda exata, horário) com os botões **Publicar/Agendar** e **Cancelar**. **Só o botão
+> publica**: a IA não tem ferramenta de publicar. Agendados saem na hora (relógio de 1 min) e o Gerente avisa com o link.
+> Outras ferramentas: `instagram_posts` (agendados e últimos), `instagram_cancelar_agendado`, `instagram_conta`.
+> API oficial da Meta (Instagram Platform, content publishing; limite da Meta: 100 posts por API em 24 h). Variáveis:
+> - `INSTAGRAM_TOKEN`: token do app da Meta. **"IG..."** = login do Instagram (conta comercial ou de criador, sem página do
+>   Facebook; vale 60 dias e o Gerente renova sozinho todo ~10 dias, guardando em `data/instagram-token.json`).
+>   **"EAA..."** = login do Facebook (conta ligada a página; token de usuário do sistema não vence).
+> - `BASE_URL` (já usada no webhook): a Meta baixa as fotos de `BASE_URL/midia/<nome aleatório>`, rota aberta.
+> - Opcionais: `INSTAGRAM_USER_ID` (vazio = descobre pelo token), `INSTAGRAM_API_VERSION` (padrão `v25.0`),
+>   `INSTAGRAM_ARQUIVO` (padrão `data/instagram.json`), `INSTAGRAM_MIDIA_PASTA` (padrão `data/instagram-midia`). Use volume em `/app/data`.
+> - **Depois do deploy, abra `/debug/telegram/registrar?key=...` uma vez**: o webhook passa a receber os toques nos botões
+>   (`callback_query`). Teste: `GET /debug/instagram?key=...` (conta, limite de 24 h, validade do token, agendados).
+> Feed só aceita foto JPEG entre 4:5 e 1,91:1 (o Gerente avisa antes); story aceita vertical. Arquivo de imagem que não é
+> JPEG é recusado (mande como foto). Mídias somem 3 dias depois de usadas.
+
 
 > **v1.12.0:** **aviso de qualidade.** Quando a Central (1.34.0) confere uma devolução como "Voltou com defeito de
 > funcionamento", o Gerente manda no Telegram, para os chats de `QUALIDADE_CHAT_IDS` (ex.: quem fala com o fabricante),
