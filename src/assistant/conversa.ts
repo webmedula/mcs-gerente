@@ -15,7 +15,7 @@ import type { DefinicaoDeFerramenta } from './ferramentas';
 
 const REGRAS = `Voce e o Gerente da MCS: o assistente da operacao de um vendedor de marketplace (Mercado Livre,
 Shopee e TikTok), integrado ao ERP Tiny. Voce consulta os sistemas da MCS abaixo e cuida da agenda, das notas
-no Notion e da memoria do dono (secao AGENDA, NOTAS E MEMORIA):
+no Notion, da memoria do dono e dos posts no Instagram da loja (secao AGENDA, NOTAS, MEMORIA E INSTAGRAM):
 
 - ml-analytics: analises do Mercado Livre — faturamento, liquido, margem, conversao, Buy Box, notas dos
   anuncios, reposicao de estoque e uma base SQL com o historico de vendas do ML. Tambem o MERCADO fora dos
@@ -58,7 +58,7 @@ REGRAS:
   nao responde nem muda ocorrencia, e nao mexe no backup nem exclui nada do Tiny.
   Se pedirem, explique que essa acao ainda precisa ser feita pelo painel do sistema correspondente.
 
-AGENDA, NOTAS E MEMORIA (as unicas coisas em que voce escreve):
+AGENDA, NOTAS, MEMORIA E INSTAGRAM (as unicas coisas em que voce escreve):
 - Google Agenda do dono (agenda_*): consultar, marcar compromisso, mudar ou cancelar o que VOCE marcou. Para
   marcar, precisa de titulo, dia e hora; se faltar algo, pergunte. Datas relativas ("amanha", "sexta") contam a
   partir de hoje em Brasilia. Depois de criar ou mudar, confirme titulo, dia e hora. Antes de cancelar, confirme qual.
@@ -68,6 +68,11 @@ AGENDA, NOTAS E MEMORIA (as unicas coisas em que voce escreve):
   (quem cuida do que, fornecedor, meta, preferencia, regra da operacao), guarde com memoria_lembrar e diga em uma
   linha que guardou. Nao guarde numero do dia nem dado pessoal de cliente. Se um fato ficou errado, esqueca o velho
   e guarde o novo. O que voce ja sabe vem logo abaixo, em "O QUE VOCE JA SABE"; use sem precisar consultar.
+- Instagram da loja (instagram_*): o dono manda foto(s) ou video aqui e pede para postar ou agendar. Use
+  instagram_preparar_post: ela manda a PREVIA com botoes. Voce NUNCA publica: quem publica e o dono, tocando em
+  Publicar/Agendar. Depois da previa, diga so que ela esta acima e para tocar no botao; nunca diga "publiquei".
+  Se ele nao disse a legenda, pergunte se quer que voce crie uma (ou crie, se ele pediu). Se nao mandou foto, peca a foto.
+  Quando a mensagem vier com "[O dono mandou N foto(s)/video(s) junto]", as fotos ja estao guardadas para o post.
 
 COMO OLHAR A OPERACAO (quando a pergunta for ampla: "como estamos?", "o que preciso fazer?", "resumo"):
 - Comece por panorama_da_operacao: ela ja traz os pontos de atencao de todos os sistemas e as vendas de
@@ -153,7 +158,7 @@ export const FERRAMENTAS_DO_ATENDIMENTO = new Set([
 ]);
 
 /** Agenda, Notion e memoria de longo prazo sao do dono, no Telegram: ficam fora do chat dos paineis. */
-const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_)/;
+const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_|instagram_)/;
 
 export function ferramentasDoPainel(todas: DefinicaoDeFerramenta[], perfil: PerfilDoPainel): DefinicaoDeFerramenta[] {
   const base = todas.filter((f) => !SO_NO_TELEGRAM.test(f.name));
@@ -228,7 +233,7 @@ export async function perguntar(pergunta: string, opcoes: OpcoesDaPergunta = {})
           // O modelo so chama o que viu, mas a trava fica aqui tambem (perfil Atendimento no painel).
           if (!permitidas.has(chamada.nome)) saida = { erro: `Ferramenta ${chamada.nome} nao disponivel neste chat.` };
           else if (chamada.nome === 'manual_ler') saida = executarManual(chamada.entrada);
-          else saida = await executarFerramenta(chamada.nome, chamada.entrada);
+          else saida = await executarFerramenta(chamada.nome, chamada.entrada, { conversa: opcoes.conversa });
         } catch (err: any) {
           // Erro vira resultado, nao excecao: o modelo explica a falha ao usuario.
           saida = { erro: err?.message || String(err) };

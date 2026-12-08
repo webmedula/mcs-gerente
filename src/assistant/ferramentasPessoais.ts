@@ -1,6 +1,8 @@
 import type { DefinicaoDeFerramenta } from './ferramentas';
 import { agendaConfigurada, alterarEvento, cancelarEvento, criarEvento, FUSO, listarEventos } from '../integracoes/google';
 import { acrescentar, buscar, criarNota, lerPagina, notionConfigurado } from '../integracoes/notion';
+import { cancelarAgendado, estadoDaConta, listarPosts, prepararPost } from '../postagens';
+import { instagramConfigurado } from '../integracoes/instagram';
 import { CATEGORIAS, esquecerFato, lembrarFato, listarFatos, ondeFicaAMemoria } from './memoriaLonga';
 
 /**
@@ -12,10 +14,15 @@ import { CATEGORIAS, esquecerFato, lembrarFato, listarFatos, ondeFicaAMemoria } 
  * compartilhado com a integracao e nao apaga pagina).
  */
 
+/** v1.13.0: de qual conversa veio o pedido (chat id do Telegram). O Instagram precisa para mandar a previa. */
+export interface ContextoDaFerramenta {
+  conversa?: string;
+}
+
 export interface FerramentaPessoal {
-  sistema: 'agenda' | 'notion' | 'memoria';
+  sistema: 'agenda' | 'notion' | 'memoria' | 'instagram';
   definicao: DefinicaoDeFerramenta;
-  executar: (entrada: any) => Promise<unknown>;
+  executar: (entrada: any, contexto?: ContextoDaFerramenta) => Promise<unknown>;
 }
 
 const hojeEmBrasilia = (deslocDias = 0) =>
@@ -225,6 +232,65 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
       return { acrescentado: await acrescentar(String(e?.id ?? ''), String(e?.conteudo ?? '')) };
     },
   },
+
+  // ---------------------------------------------------------------- instagram (v1.13.0)
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'instagram_preparar_post',
+      description: 'Prepara um post no Instagram da loja com as fotos/videos que o dono mandou neste chat (ultimas 24 h; album vira carrossel, ' +
+        'video sozinho vira reels) e MANDA A PREVIA com os botoes Publicar/Agendar e Cancelar. NAO publica: so o dono, no botao. ' +
+        'Use quando ele pedir para postar/agendar no Instagram. A legenda e exatamente a que ele mandou; se ele pedir para voce criar, ' +
+        'escreva uma legenda curta de loja (beneficio do produto, chamada para comprar, ate 5 hashtags) e use. Para mudar a legenda ou o ' +
+        'horario depois da previa, chame de novo (a previa velha e cancelada). Sem horario = publica quando ele tocar no botao.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          legenda: { type: 'string', description: 'Texto do post (ate 2200 caracteres, ate 30 hashtags). Story nao tem legenda.' },
+          quando: { type: 'string', description: 'Opcional, para agendar: "YYYY-MM-DDTHH:MM", horario de Brasilia.' },
+          formato: { type: 'string', enum: ['feed', 'story'], description: 'Padrao feed. Story so se ele pedir.' },
+          quantas: { type: 'number', description: 'Opcional: usar so as N ultimas fotos/videos recebidos (padrao: todas as pendentes).' },
+        },
+      },
+    },
+    async executar(e, ctx) {
+      if (!ctx?.conversa) return { erro: 'Post no Instagram so pelo Telegram do dono (e onde chegam as fotos e os botoes).' };
+      return prepararPost(ctx.conversa, e ?? {});
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'instagram_posts',
+      description: 'Posts do Instagram agendados (com id e horario) e os ultimos publicados (com link) ou que deram erro.',
+      input_schema: { type: 'object', properties: {} },
+    },
+    async executar() {
+      return listarPosts();
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'instagram_cancelar_agendado',
+      description: 'Cancela um post agendado que ainda nao saiu (id de instagram_posts). Post ja publicado nao se apaga por aqui: o dono apaga no app do Instagram.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    },
+    async executar(e, ctx) {
+      return cancelarAgendado(ctx?.conversa, String(e?.id ?? ''));
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'instagram_conta',
+      description: 'Qual conta do Instagram esta ligada, quantos posts por API ja foram feitos nas ultimas 24 h (limite da Meta: 100) e ate quando vale o token.',
+      input_schema: { type: 'object', properties: {} },
+    },
+    async executar() {
+      return estadoDaConta();
+    },
+  },
 ];
 
 /** As ferramentas que valem agora: memoria sempre; agenda e Notion so quando configurados. */
@@ -234,6 +300,8 @@ export function ferramentasPessoaisAtivas(): { ativas: FerramentaPessoal[]; avis
   const notion = notionConfigurado();
   if (!agenda) avisos.push('O Google Agenda nao esta ligado ao Gerente (faltam GOOGLE_SERVICE_ACCOUNT_JSON e GOOGLE_AGENDA_ID). Se pedirem agenda, diga que falta configurar.');
   if (!notion) avisos.push('O Notion nao esta ligado ao Gerente (faltam NOTION_TOKEN e NOTION_PAGINA). Se pedirem nota no Notion, diga que falta configurar; a memoria de longo prazo fica no arquivo do Gerente.');
-  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : true));
+  const instagram = instagramConfigurado();
+  if (!instagram) avisos.push('O Instagram nao esta ligado ao Gerente (falta INSTAGRAM_TOKEN). Se pedirem para postar, diga que falta configurar.');
+  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : f.sistema === 'instagram' ? instagram : true));
   return { ativas, avisos };
 }

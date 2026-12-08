@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.12.0 (2026-12-08)',
+  appVersion: 'gerente v1.13.0 (2026-12-08)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -112,6 +112,18 @@ export const config = {
   /** Opcional: link ou id de um banco ja existente para a memoria. Vazio = acha ou cria "Memoria do Gerente". */
   notionMemoriaDb: (process.env.NOTION_MEMORIA_DB || '').trim(),
   notionVersion: process.env.NOTION_VERSION || '2022-06-28',
+
+  // --- Instagram (v1.13.0) --------------------------------------------------------------------
+  /** Token da API oficial da Meta. Comeca com "IG" (login do Instagram, vale 60 dias e o Gerente renova sozinho) ou "EAA"
+   * (login do Facebook / usuario do sistema do Gerenciador de Negocios). Vazio = postagem no Instagram desligada. */
+  instagramToken: (process.env.INSTAGRAM_TOKEN || '').trim(),
+  /** Opcional: id da conta do Instagram. Vazio = o Gerente descobre pelo token. */
+  instagramUserId: (process.env.INSTAGRAM_USER_ID || '').trim(),
+  instagramApiVersion: (process.env.INSTAGRAM_API_VERSION || 'v25.0').trim(),
+  /** Posts (rascunhos, agendados, publicados) e o token renovado. Use volume em /app/data. */
+  instagramArquivo: process.env.INSTAGRAM_ARQUIVO || 'data/instagram.json',
+  /** Fotos e videos recebidos no Telegram, servidos em BASE_URL/midia/... para a Meta buscar. */
+  instagramMidiaPasta: process.env.INSTAGRAM_MIDIA_PASTA || 'data/instagram-midia',
 
   /** Vigia de logins (v1.4): a cada N minutos confere os logins do ML e do Tiny nos servicos e
    * avisa no Telegram so quando algo muda. 0 desliga. */

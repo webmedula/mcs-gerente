@@ -3,6 +3,7 @@ import { config } from '../config';
 import { sistemas } from '../sistemas';
 import { agendaConfigurada } from '../integracoes/google';
 import { notionConfigurado } from '../integracoes/notion';
+import { instagramConfigurado } from '../integracoes/instagram';
 
 export async function healthRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -22,6 +23,7 @@ export async function healthRoutes(app: FastifyInstance): Promise<void> {
       telegram: !!config.telegramBotToken,
       googleAgenda: agendaConfigurada(),
       notion: notionConfigurado(),
+      instagram: instagramConfigurado(),
     };
   });
 }

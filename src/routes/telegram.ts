@@ -6,6 +6,8 @@ import { catalogo } from '../assistant/ferramentas';
 import { provedorAtivo } from '../assistant/provedores';
 import { esquecer, resumoDaMemoria } from '../assistant/memoria';
 import { listarFatos, ondeFicaAMemoria } from '../assistant/memoriaLonga';
+import { midiasPendentes, receberMidia, tratarBotao } from '../postagens';
+import { instagramConfigurado } from '../integracoes/instagram';
 
 /**
  * BOT DO TELEGRAM.
@@ -44,6 +46,20 @@ export async function enviar(chatId: string, texto: string): Promise<void> {
   }
 }
 
+/** v1.13.0: chamada generica a API do bot (fotos, botoes, respostas de botao). Devolve o "result" ou lanca erro. */
+export async function telegramApi(metodo: string, corpo: Record<string, unknown>): Promise<any> {
+  if (!config.telegramBotToken) throw new Error('TELEGRAM_BOT_TOKEN nao configurado.');
+  const res = await fetch(`https://api.telegram.org/bot${config.telegramBotToken}/${metodo}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(30000),
+  });
+  const j: any = await res.json().catch(() => null);
+  if (!res.ok || !j?.ok) throw new Error(`Telegram ${metodo}: ${j?.description || `HTTP ${res.status}`}`);
+  return j.result;
+}
+
 export async function telegramRoutes(app: FastifyInstance): Promise<void> {
   /**
    * Webhook. Responde 200 sempre e processa em background: o Telegram reenvia a mesma mensagem se
@@ -57,12 +73,29 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const update = req.body as any;
+    reply.code(200).send({ ok: true });
+
+    // v1.13.0: botoes da previa do Instagram. So o dono toca: chat fora da lista nao faz nada.
+    if (update?.callback_query) {
+      const cb = update.callback_query;
+      const chatDoBotao = String(cb.message?.chat?.id ?? '');
+      if (!permitido(chatDoBotao) || !String(cb.data ?? '').startsWith('ig:')) {
+        await telegramApi('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => undefined);
+        return;
+      }
+      await tratarBotao(cb).catch(async (err: any) => {
+        logger.error('[TELEGRAM] Erro no botao:', err?.message || err);
+        await enviar(chatDoBotao, `Nao consegui: ${err?.message || 'erro desconhecido'}`);
+      });
+      return;
+    }
+
     const msg = update?.message ?? update?.edited_message;
     const chatId = String(msg?.chat?.id ?? '');
-    const texto = String(msg?.text ?? '').trim();
-
-    reply.code(200).send({ ok: true });
-    if (!chatId || !texto) return;
+    // Foto/video com legenda: a legenda do Telegram e a mensagem. Midia so de mensagem nova (edicao nao baixa de novo).
+    const texto = String(msg?.text ?? msg?.caption ?? '').trim();
+    const temMidia = !!update?.message && !!(msg?.photo || msg?.video || msg?.document);
+    if (!chatId || (!texto && !temMidia)) return;
 
     ultimosChatIds.add(chatId);
 
@@ -100,7 +133,7 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
 
     if (texto === '/start' || texto === '/ajuda') {
       await enviar(chatId,
-        `Gerente da MCS (${config.appVersion}). Consulto ml-analytics, ml-actions, tiny-pedidos-nf, a Central de Ocorrencias, o Backup do Tiny e o bot de perguntas, e cuido da sua agenda, do Notion e da minha memoria.\n\n` +
+        `Gerente da MCS (${config.appVersion}). Consulto ml-analytics, ml-actions, tiny-pedidos-nf, a Central de Ocorrencias, o Backup do Tiny e o bot de perguntas, e cuido da sua agenda, do Notion, da minha memoria e dos posts no Instagram.\n\n` +
         'Exemplos:\n\n' +
         '- quanto vendemos ontem em todos os canais?\n' +
         '- quais anuncios dao mais lucro?\n' +
@@ -117,20 +150,25 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
         '- o que tenho na agenda amanha?\n' +
         '- marca reuniao com o fornecedor quinta as 15h\n' +
         '- salva no Notion um resumo das devolucoes do mes\n' +
-        '- lembra que a Bia cuida das ocorrencias da Shopee\n\n' +
+        '- lembra que a Bia cuida das ocorrencias da Shopee\n' +
+        '- (mande uma foto) posta no Instagram com a legenda "Chegou!" sexta as 18h\n\n' +
         'Eu lembro das ultimas mensagens desta conversa (/esquecer limpa) e guardo para sempre o que voce pedir para lembrar (/memoria mostra).\n' +
-        'Nos sistemas da MCS eu so leio dados: nao emito nota, nao recrio anuncio e nao altero preco nem estoque. Escrevo so na sua agenda, no Notion e na minha memoria.');
+        'Nos sistemas da MCS eu so leio dados: nao emito nota, nao recrio anuncio e nao altero preco nem estoque. Escrevo so na sua agenda, no Notion, na minha memoria e no Instagram (e no Instagram so publico quando voce toca em Publicar na previa).');
       return;
     }
 
-    try {
-      const r = await perguntar(texto, { conversa: chatId });
-      logger.info(`[TELEGRAM] "${texto.slice(0, 60)}" -> ${r.passos} passo(s), ferramentas: ${r.ferramentasUsadas.join(', ') || 'nenhuma'}`);
-      await enviar(chatId, r.texto);
-    } catch (err: any) {
-      logger.error('[TELEGRAM] Erro ao responder:', err?.message || err);
-      await enviar(chatId, `Nao consegui responder: ${err?.message || 'erro desconhecido'}`);
+    if (temMidia) {
+      if (instagramConfigurado()) {
+        juntarMidia(chatId, msg, texto);
+        return;
+      }
+      if (!texto) {
+        await enviar(chatId, 'Recebi, mas o Instagram ainda nao esta ligado ao Gerente (falta INSTAGRAM_TOKEN). Por enquanto nao faco nada com fotos.');
+        return;
+      }
     }
+
+    await responderComIa(chatId, texto);
   });
 
   /** Estado do assistente: provedor ativo, modelos que servem, e o que ainda falta configurar. */
@@ -184,7 +222,7 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
     const res = await fetch(`https://api.telegram.org/bot${config.telegramBotToken}/setWebhook`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url, allowed_updates: ['message'] }),
+      body: JSON.stringify({ url, allowed_updates: ['message', 'callback_query'] }),
     });
     return { enviado: url, resposta: await res.json().catch(() => null) };
   });
@@ -200,4 +238,63 @@ export async function telegramRoutes(app: FastifyInstance): Promise<void> {
       return { mensagem: err?.message || 'Erro no assistente' };
     }
   });
+}
+
+async function responderComIa(chatId: string, texto: string): Promise<void> {
+  try {
+    const r = await perguntar(texto, { conversa: chatId });
+    logger.info(`[TELEGRAM] "${texto.slice(0, 60)}" -> ${r.passos} passo(s), ferramentas: ${r.ferramentasUsadas.join(', ') || 'nenhuma'}`);
+    await enviar(chatId, r.texto);
+  } catch (err: any) {
+    logger.error('[TELEGRAM] Erro ao responder:', err?.message || err);
+    await enviar(chatId, `Nao consegui responder: ${err?.message || 'erro desconhecido'}`);
+  }
+}
+
+/**
+ * v1.13.0: fotos e videos para o Instagram. Um album chega como varias mensagens com o mesmo media_group_id (a legenda
+ * vem so numa delas): junta tudo por 2,5 s e trata de uma vez. Com legenda, a legenda vai para a IA; sem, o Gerente
+ * so confirma que recebeu (sem gastar IA).
+ */
+const grupos = new Map<string, { itens: Array<ReturnType<typeof receberMidia>>; legenda: string; timer?: NodeJS.Timeout }>();
+export const _esperaDoAlbumMs = { valor: 2500 };
+
+function juntarMidia(chatId: string, msg: any, legenda: string): void {
+  const chave = `${chatId}:${msg.media_group_id ?? `m${msg.message_id}`}`;
+  const g = grupos.get(chave) ?? { itens: [], legenda: '' };
+  grupos.set(chave, g);
+  g.itens.push(receberMidia(chatId, msg));
+  if (legenda) g.legenda = legenda;
+  if (g.timer) clearTimeout(g.timer);
+  g.timer = setTimeout(() => {
+    grupos.delete(chave);
+    void finalizarMidia(chatId, g.itens, g.legenda);
+  }, msg.media_group_id ? _esperaDoAlbumMs.valor : 0);
+}
+
+async function finalizarMidia(chatId: string, itens: Array<ReturnType<typeof receberMidia>>, legenda: string): Promise<void> {
+  const resultados = await Promise.allSettled(itens);
+  const erros: string[] = [];
+  let ok = 0;
+  for (const r of resultados) {
+    if (r.status === 'rejected') erros.push(r.reason?.message || String(r.reason));
+    else if (r.value && 'erro' in r.value) erros.push(r.value.erro);
+    else if (r.value) ok++;
+  }
+  const avisoDeErro = erros.length ? `\n\n${erros.length === 1 ? 'Uma nao entrou' : `${erros.length} nao entraram`}: ${[...new Set(erros)].join(' ')}` : '';
+  if (!ok) {
+    await enviar(chatId, `Nao consegui guardar: ${[...new Set(erros)].join(' ') || 'midia nao reconhecida.'}`);
+    return;
+  }
+  if (legenda) {
+    const nota = `[O dono mandou ${ok} foto(s)/video(s) junto com esta mensagem.]`;
+    await responderComIa(chatId, `${nota}\n${legenda}`);
+    if (avisoDeErro) await enviar(chatId, avisoDeErro.trim());
+    return;
+  }
+  const total = (await midiasPendentes(chatId)).length;
+  await enviar(chatId,
+    `Recebi ${ok === 1 ? '1 foto/video' : `${ok} fotos/videos`}${total > ok ? ` (${total} guardados para o proximo post)` : ''}. ` +
+    'Quer postar no Instagram? Me diga a legenda (ou peca para eu criar uma) e se e agora ou em que dia e hora.\n\n' +
+    'Ex.: posta com a legenda "Chegou a lanterna nova!" sexta as 18h' + avisoDeErro);
 }

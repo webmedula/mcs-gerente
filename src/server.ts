@@ -12,6 +12,7 @@ import { telegramRoutes } from './routes/telegram';
 import { sistemasRoutes } from './routes/sistemas';
 import { diagnosticoRoutes } from './routes/diagnostico';
 import { chatRoutes } from './routes/chat';
+import { postagensRoutes } from './postagens';
 
 export function buildServer() {
   const app = Fastify({ logger: false });
@@ -60,6 +61,7 @@ export function buildServer() {
   app.register(radarMercadoRoutes);
   app.register(agendaDoDiaRoutes);
   app.register(qualidadeRoutes);
+  app.register(postagensRoutes);
 
   app.setErrorHandler((err, _req, reply) => {
     logger.error('Erro nao tratado:', err.message, err.stack);
