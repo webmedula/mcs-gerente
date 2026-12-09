@@ -1,6 +1,6 @@
 # mcs-gerente — v1.14.0 (2026-12-09)
 
-> **v1.14.0:** **pesquisa fora do Mercado Livre.** (1) `pesquisar_produto` (vem do ml-analytics v107): qualquer termo
+> **v1.14.0:** **pesquisa fora do Mercado Livre.** (1) `pesquisar_produto` (vem do ml-analytics v109): qualquer termo
 > passa na hora por Shopee, ML, AliExpress e YouTube. (2) **Busca na internet** no Telegram: `internet_buscar` e
 > `internet_ler_pagina`, por API oficial. Variáveis: `TAVILY_API_KEY` (app.tavily.com, plano grátis de 1.000 créditos
 > por mês, sem cartão; busca = 1 crédito). Reserva: `BRAVE_SEARCH_API_KEY` e `INTERNET_PROVEDOR=brave`. Fica fora do chat
