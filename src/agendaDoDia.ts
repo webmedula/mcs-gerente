@@ -6,6 +6,7 @@ import { horaEmBrasilia } from './avisoPromocoes';
 import { agendaConfigurada, estadoDaAgenda, EventoResumido, listarEventos, testarAgenda } from './integracoes/google';
 import { estadoDoNotion, notionConfigurado, testarNotion } from './integracoes/notion';
 import { listarFatos, ondeFicaAMemoria } from './assistant/memoriaLonga';
+import { buscarNaInternet, provedorDaInternet } from './integracoes/internet';
 
 /**
  * AGENDA DO DIA (v1.9.0).
@@ -88,6 +89,18 @@ export async function agendaDoDiaRoutes(app: FastifyInstance): Promise<void> {
       estado.erro = err?.message || String(err);
     }
     return estado;
+  });
+
+  // v1.14.0: confere a chave da busca na internet (gasta 1 credito por chamada).
+  app.get('/debug/internet', async (req) => {
+    const termo = String((req.query as { termo?: string } | undefined)?.termo || 'Mercado Livre novidades para vendedores');
+    const provedor = provedorDaInternet();
+    if (!provedor) return { configurado: false, falta: 'TAVILY_API_KEY' };
+    try {
+      return { configurado: true, ...(await buscarNaInternet({ termo, quantos: 3 })) };
+    } catch (err: any) {
+      return { configurado: true, provedor, erro: err?.message || String(err) };
+    }
   });
 
   app.get('/debug/memoria', async () => {
