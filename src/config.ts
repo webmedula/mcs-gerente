@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.13.0 (2026-12-08)',
+  appVersion: 'gerente v1.14.0 (2026-12-09)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -112,6 +112,14 @@ export const config = {
   /** Opcional: link ou id de um banco ja existente para a memoria. Vazio = acha ou cria "Memoria do Gerente". */
   notionMemoriaDb: (process.env.NOTION_MEMORIA_DB || '').trim(),
   notionVersion: process.env.NOTION_VERSION || '2022-06-28',
+
+  // --- busca na internet (v1.14.0) ------------------------------------------------------------
+  /** Chave do Tavily (app.tavily.com, plano gratis de 1.000 creditos/mes, sem cartao). Vazio = sem busca na web. */
+  tavilyApiKey: (process.env.TAVILY_API_KEY || '').trim(),
+  /** Reserva: chave do Brave Search API. */
+  braveSearchApiKey: (process.env.BRAVE_SEARCH_API_KEY || '').trim(),
+  /** 'tavily' | 'brave' quando as duas chaves existirem. Vazio = Tavily. */
+  internetProvedor: (process.env.INTERNET_PROVEDOR || '').trim().toLowerCase(),
 
   // --- Instagram (v1.13.0) --------------------------------------------------------------------
   /** Token da API oficial da Meta. Comeca com "IG" (login do Instagram, vale 60 dias e o Gerente renova sozinho) ou "EAA"

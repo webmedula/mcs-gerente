@@ -3,6 +3,7 @@ import { agendaConfigurada, alterarEvento, cancelarEvento, criarEvento, FUSO, li
 import { acrescentar, buscar, criarNota, lerPagina, notionConfigurado } from '../integracoes/notion';
 import { cancelarAgendado, estadoDaConta, listarPosts, prepararPost } from '../postagens';
 import { instagramConfigurado } from '../integracoes/instagram';
+import { buscarNaInternet, internetConfigurada, lerPaginasDaInternet } from '../integracoes/internet';
 import { CATEGORIAS, esquecerFato, lembrarFato, listarFatos, ondeFicaAMemoria } from './memoriaLonga';
 
 /**
@@ -20,7 +21,7 @@ export interface ContextoDaFerramenta {
 }
 
 export interface FerramentaPessoal {
-  sistema: 'agenda' | 'notion' | 'memoria' | 'instagram';
+  sistema: 'agenda' | 'notion' | 'memoria' | 'instagram' | 'internet';
   definicao: DefinicaoDeFerramenta;
   executar: (entrada: any, contexto?: ContextoDaFerramenta) => Promise<unknown>;
 }
@@ -291,6 +292,60 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
       return estadoDaConta();
     },
   },
+  // ---------------------------------------------------------------- internet (v1.14.0)
+  {
+    sistema: 'internet',
+    definicao: {
+      name: 'internet_buscar',
+      description: 'Pesquisa na INTERNET em geral (busca oficial, resultados do Brasil): qualquer assunto que nao esta nos sistemas da MCS ' +
+        'nem nas fontes de produto: fornecedor, fabricante, norma do Inmetro, regra nova do Mercado Livre/Shopee/TikTok, imposto, ' +
+        'frete, noticia, concorrente, preco em outras lojas, como fazer algo. Devolve titulo, link e trecho de cada resultado. ' +
+        'Cada busca gasta 1 credito do plano gratis (1.000 por mes): faca 1 busca bem escrita, no maximo 2 por pergunta. ' +
+        'Para PRODUTO (vende? quanto custa? Shopee? YouTube?) prefira pesquisar_produto. Sempre diga de qual site veio a informacao.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          termo: { type: 'string', description: 'O que buscar, como se digitasse no Google (portugues).' },
+          tipo: { type: 'string', enum: ['geral', 'noticias'], description: 'noticias = so noticias recentes. Padrao geral.' },
+          dias: { type: 'integer', description: 'Opcional: so dos ultimos N dias (1, 7, 30 ou 365).' },
+          sites: { type: 'array', items: { type: 'string' }, description: 'Opcional: so nestes sites, ex.: ["gov.br", "mercadolivre.com.br"].' },
+          quantos: { type: 'integer', description: 'Resultados, 1 a 10. Padrao 5.' },
+        },
+        required: ['termo'],
+      },
+    },
+    async executar(e) {
+      const termo = textoOuNada(e?.termo);
+      if (!termo) return { erro: 'Diga o que buscar.' };
+      try {
+        const r = await buscarNaInternet({ termo, tipo: e?.tipo === 'noticias' ? 'noticias' : 'geral', dias: Number(e?.dias) || undefined, sites: Array.isArray(e?.sites) ? e.sites : undefined, quantos: Number(e?.quantos) || 5 });
+        return { ...r, observacao: r.resultados.length ? 'Resultados da web: confira no link antes de decidir. Cite o site.' : 'Nada encontrado; tente outras palavras.' };
+      } catch (err: any) {
+        return { erro: `Busca na internet: ${err?.message || String(err)}` };
+      }
+    },
+  },
+  {
+    sistema: 'internet',
+    definicao: {
+      name: 'internet_ler_pagina',
+      description: 'Le o TEXTO de ate 3 paginas da internet (link de um resultado do internet_buscar ou um link que o dono mandou), para ' +
+        'responder com o conteudo da pagina e nao so o trecho. Gasta 1 credito. Nao abre pagina que pede login.',
+      input_schema: {
+        type: 'object',
+        properties: { links: { type: 'array', items: { type: 'string' }, description: 'Ate 3 links completos (https://...).' } },
+        required: ['links'],
+      },
+    },
+    async executar(e) {
+      const links = Array.isArray(e?.links) ? e.links : typeof e?.links === 'string' ? [e.links] : [];
+      try {
+        return await lerPaginasDaInternet(links);
+      } catch (err: any) {
+        return { erro: `Ler pagina: ${err?.message || String(err)}` };
+      }
+    },
+  },
 ];
 
 /** As ferramentas que valem agora: memoria sempre; agenda e Notion so quando configurados. */
@@ -302,6 +357,8 @@ export function ferramentasPessoaisAtivas(): { ativas: FerramentaPessoal[]; avis
   if (!notion) avisos.push('O Notion nao esta ligado ao Gerente (faltam NOTION_TOKEN e NOTION_PAGINA). Se pedirem nota no Notion, diga que falta configurar; a memoria de longo prazo fica no arquivo do Gerente.');
   const instagram = instagramConfigurado();
   if (!instagram) avisos.push('O Instagram nao esta ligado ao Gerente (falta INSTAGRAM_TOKEN). Se pedirem para postar, diga que falta configurar.');
-  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : f.sistema === 'instagram' ? instagram : true));
+  const internet = internetConfigurada();
+  if (!internet) avisos.push('A busca na internet nao esta ligada ao Gerente (falta TAVILY_API_KEY). Se pedirem para pesquisar na web, diga que falta configurar; para produto use pesquisar_produto.');
+  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : f.sistema === 'instagram' ? instagram : f.sistema === 'internet' ? internet : true));
   return { ativas, avisos };
 }

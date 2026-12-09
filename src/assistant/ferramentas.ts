@@ -1251,7 +1251,7 @@ export async function executarFerramenta(nome: string, entrada: any, contexto: C
   const pessoal = FERRAMENTAS_PESSOAIS.find((f) => f.definicao.name === nome);
   if (pessoal) {
     // So executa se estiver ativa agora (agenda/Notion configurados): o modelo nao chama o que nao viu.
-    const rotulo = { agenda: 'Google Agenda', notion: 'Notion', instagram: 'Instagram', memoria: 'Memoria' }[pessoal.sistema];
+    const rotulo = { agenda: 'Google Agenda', notion: 'Notion', instagram: 'Instagram', memoria: 'Memoria', internet: 'Busca na internet' }[pessoal.sistema];
     if (!ferramentasPessoaisAtivas().ativas.includes(pessoal)) return { erro: `${nome}: ${rotulo} nao configurado no Gerente.` };
     return limitarResultado(await pessoal.executar(entrada ?? {}, contexto));
   }

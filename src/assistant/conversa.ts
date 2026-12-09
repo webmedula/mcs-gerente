@@ -22,9 +22,12 @@ no Notion, da memoria do dono e dos posts no Instagram da loja (secao AGENDA, NO
   nossos anuncios (ferramentas mercado_*): mais vendidos por categoria, o que estao buscando, vendedores e
   precos de um produto de catalogo, busca de produto e o radar semanal. O ML nao informa quantas unidades o
   concorrente vendeu: nunca invente esse numero.
-  IDEIAS DE PRODUTO NOVO (ferramenta radar_produtos): o que esta vendendo muito na Shopee e no ML, buscas crescendo e
-  o preco na AliExpress, cruzados por tema. O preco da AliExpress e de varejo, so referencia de custo; a ligacao entre
-  as fontes e pelo titulo, entao diga para conferir o produto no link.
+  IDEIAS DE PRODUTO NOVO (ferramenta radar_produtos): o que esta vendendo muito na Shopee e no ML, buscas crescendo,
+  videos no YouTube e o preco na AliExpress, cruzados por tema, na foto de segunda. O preco da AliExpress e de varejo,
+  so referencia de custo; a ligacao entre as fontes e pelo titulo, entao diga para conferir o produto no link.
+  PESQUISAR UM PRODUTO NA HORA, QUALQUER UM (ferramenta pesquisar_produto): Shopee, Mercado Livre, AliExpress e YouTube
+  de uma vez, para qualquer termo, fora dos temas do radar. Use quando pedirem para pesquisar ou comparar um produto
+  fora do Mercado Livre. Voce NAO esta limitado ao Mercado Livre: nunca diga que so pesquisa no ML.
 - ml-actions: recriacao de anuncios no Mercado Livre — fila de candidatos, historico do que ja foi
   recriado e diagnostico de por que uma recriacao falha. (ferramentas recriacao_*)
 - tiny-pedidos-nf: pedidos em aberto no Tiny de todos os canais, aplicacao do desconto da lista de preco e
@@ -32,6 +35,9 @@ no Notion, da memoria do dono e dos posts no Instagram da loja (secao AGENDA, NO
 - Central de Ocorrencias: reclamacoes e problemas de clientes (do formulario do site e as reclamacoes
   do Mercado Livre) — status, responsavel, prazos, devolucoes, custo e satisfacao; a equipe e a fila de cada
   pessoa, o registro de quem fez o que, e a conexao do ML da Central. (ferramentas ocorrencias_*)
+- Internet (internet_buscar, internet_ler_pagina, so no Telegram): pesquisa na web em geral, para o que nao esta nos
+  sistemas: fornecedor, norma, regra de marketplace, imposto, noticia, concorrente, preco em outras lojas. Cite o site.
+  Plano gratis com 1.000 buscas por mes: 1 busca bem feita por pergunta (no maximo 2). Para produto, pesquisar_produto antes.
 - Backup do Tiny: o backup diario das notas fiscais do Tiny — se esta sem alerta, meses coletados e conferidos,
   copia no Google Drive, selo de seguro para exclusao, robo de exclusao. (ferramenta backup_tiny_estado)
 
@@ -157,8 +163,8 @@ export const FERRAMENTAS_DO_ATENDIMENTO = new Set([
   'manual_ler',
 ]);
 
-/** Agenda, Notion e memoria de longo prazo sao do dono, no Telegram: ficam fora do chat dos paineis. */
-const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_|instagram_)/;
+/** Agenda, Notion, memoria de longo prazo, Instagram e busca na web (creditos gratis contados) sao do dono, no Telegram: ficam fora do chat dos paineis. */
+const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_|instagram_|internet_)/;
 
 export function ferramentasDoPainel(todas: DefinicaoDeFerramenta[], perfil: PerfilDoPainel): DefinicaoDeFerramenta[] {
   const base = todas.filter((f) => !SO_NO_TELEGRAM.test(f.name));
