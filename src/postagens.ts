@@ -51,7 +51,7 @@ export interface Post {
   publicadoEm?: string;
   link?: string;
   erro?: string;
-  /** v1.14.0: post do dia (produto escolhido sozinho). modo veto = ja nasce agendado e a previa so tem Cancelar/Trocar. */
+  /** v1.15.0: post do dia (produto escolhido sozinho). modo veto = ja nasce agendado e a previa so tem Cancelar/Trocar. */
   automatico?: { itemId: string; titulo: string; modo: 'veto' | 'aprovar' | 'automatico' };
 }
 
@@ -307,7 +307,7 @@ export async function tratarBotao(callback: any): Promise<void> {
   const post = b.posts.find((p) => p.id === id && p.chat === chatId);
   const responder = (text: string) => telegramApi('answerCallbackQuery', { callback_query_id: callback.id, text }).catch(() => undefined);
 
-  // v1.14.0: o post do dia no modo veto ja nasce agendado; Cancelar e Trocar valem enquanto nao sair.
+  // v1.15.0: o post do dia no modo veto ja nasce agendado; Cancelar e Trocar valem enquanto nao sair.
   const vetavel = post?.automatico && post.estado === 'agendado' && (acao === 'no' || acao === 'tr');
   if (!post || (post.estado !== 'rascunho' && !vetavel)) {
     await responder(post ? `Esse post ja esta ${post.estado}.` : 'Previa nao encontrada.');
@@ -353,7 +353,7 @@ export async function tratarBotao(callback: any): Promise<void> {
   await publicarPost(post);
 }
 
-// ------------------------------------------------------------------------- post do dia (v1.14.0)
+// ------------------------------------------------------------------------- post do dia (v1.15.0)
 
 /** O post do dia registra aqui o que fazer no botao Trocar (evita import circular). */
 let aoTrocar: ((post: Post) => Promise<void>) | null = null;

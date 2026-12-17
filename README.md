@@ -1,6 +1,6 @@
-# mcs-gerente — v1.14.0 (2026-12-17)
+# mcs-gerente — v1.15.0 (2026-12-17)
 
-> **v1.14.0:** **post do dia no Instagram.** Todo dia o Gerente escolhe sozinho um produto entre os mais vendidos dos
+> **v1.15.0:** **post do dia no Instagram.** Todo dia o Gerente escolhe sozinho um produto entre os mais vendidos dos
 > últimos 30 dias (lista da aba Vídeos do ml-analytics), pulando os pausados no ML e os que já saíram nos últimos 30 dias.
 > Usa o vídeo da aba Vídeos quando ele foi aprovado (vira reels); senão, até 5 fotos do anúncio em carrossel. A IA escreve a
 > legenda (sem preço) e no fim entram a chamada e as hashtags fixas. Modos (`POST_DIA_MODO`): **veto** (padrão: prévia às 9h

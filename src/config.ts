@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.14.0 (2026-12-17)',
+  appVersion: 'gerente v1.15.0 (2026-12-17)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -124,7 +124,7 @@ export const config = {
   instagramArquivo: process.env.INSTAGRAM_ARQUIVO || 'data/instagram.json',
   /** Fotos e videos recebidos no Telegram, servidos em BASE_URL/midia/... para a Meta buscar. */
   instagramMidiaPasta: process.env.INSTAGRAM_MIDIA_PASTA || 'data/instagram-midia',
-  // --- Post do dia (v1.14.0) -------------------------------------------------------------------
+  // --- Post do dia (v1.15.0) -------------------------------------------------------------------
   /** Hora (0-23, Brasilia) em que o post do dia vai ao ar. -1 desliga o post do dia. */
   postDiaHora: numero(process.env.POST_DIA_HORA, 18),
   /** Hora (0-23, Brasilia) em que a previa chega no Telegram. Ignorada no modo automatico. */

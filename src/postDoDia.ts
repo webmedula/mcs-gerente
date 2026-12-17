@@ -12,7 +12,7 @@ import {
 } from './postagens';
 
 /**
- * POST DO DIA NO INSTAGRAM (v1.14.0).
+ * POST DO DIA NO INSTAGRAM (v1.15.0).
  *
  * Todo dia (POST_DIA_DIAS) o Gerente escolhe um produto e prepara o post sozinho:
  * 1. Fila: os anuncios que mais venderam nos ultimos 30 dias (lista da aba Videos do ml-analytics), tirando os que ja

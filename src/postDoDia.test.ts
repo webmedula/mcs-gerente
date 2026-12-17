@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** v1.14.0: post do dia no Instagram, com fetch simulado (analytics, foto do ML, Telegram e Meta). */
+/** v1.15.0: post do dia no Instagram, com fetch simulado (analytics, foto do ML, Telegram e Meta). */
 const pasta = mkdtempSync(join(tmpdir(), 'pdd-'));
 process.env.INSTAGRAM_TOKEN = 'IGtoken';
 process.env.BASE_URL = 'https://gerente.teste';

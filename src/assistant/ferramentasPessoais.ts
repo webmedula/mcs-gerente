@@ -292,7 +292,7 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
       return estadoDaConta();
     },
   },
-  // ---------------------------------------------------------------- post do dia (v1.14.0)
+  // ---------------------------------------------------------------- post do dia (v1.15.0)
   {
     sistema: 'instagram',
     definicao: {
