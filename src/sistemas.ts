@@ -85,7 +85,7 @@ const GET_PERMITIDO: Partial<Record<NomeSistema, RegExp[]>> = {
     /^\/api\/admin\/ml\/faturamento$/,
     /^\/api\/admin\/backups$/,
     /^\/api\/admin\/registro$/,
-    // v1.7 (Central v1.14.0): reclamacoes do periodo por produto, sem dado pessoal.
+    // v1.7 (Central v1.15.0): reclamacoes do periodo por produto, sem dado pessoal.
     /^\/api\/admin\/saude-produtos$/,
     // v1.12.0 (Central v1.34.0): casos de defeito de funcionamento, para o aviso de qualidade. Sem dado do cliente.
     /^\/api\/admin\/qualidade\/casos$/,

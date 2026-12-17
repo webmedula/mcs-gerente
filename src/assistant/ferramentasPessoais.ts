@@ -1,8 +1,9 @@
 import type { DefinicaoDeFerramenta } from './ferramentas';
 import { agendaConfigurada, alterarEvento, cancelarEvento, criarEvento, FUSO, listarEventos } from '../integracoes/google';
 import { acrescentar, buscar, criarNota, lerPagina, notionConfigurado } from '../integracoes/notion';
-import { cancelarAgendado, estadoDaConta, listarPosts, prepararPost } from '../postagens';
+import { cancelarAgendado, estadoDaConta, lerQuando, listarPosts, prepararPost } from '../postagens';
 import { instagramConfigurado } from '../integracoes/instagram';
+import { cancelarPostDoDia, filaDoPostDoDia, mudarLegendaDoPostDoDia, prepararPostDoDia } from '../postDoDia';
 import { CATEGORIAS, esquecerFato, lembrarFato, listarFatos, ondeFicaAMemoria } from './memoriaLonga';
 
 /**
@@ -289,6 +290,61 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
     },
     async executar() {
       return estadoDaConta();
+    },
+  },
+  // ---------------------------------------------------------------- post do dia (v1.15.0)
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'post_do_dia_fila',
+      description: 'Post do dia no Instagram (produto escolhido sozinho todo dia): horario, modo, os proximos produtos da fila e o historico. ' +
+        'Use para "qual o post de hoje?", "quais os proximos?", "o post do dia esta ligado?".',
+      input_schema: { type: 'object', properties: {} },
+    },
+    async executar() {
+      return filaDoPostDoDia();
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'post_do_dia_preparar',
+      description: 'Prepara AGORA o post do dia (o proximo da fila, ou o anuncio pedido) e manda a previa com os botoes. Use quando o dono pedir ' +
+        '"faz o post do dia agora" ou "posta o produto MLB... hoje". Se ja houver post do dia esperando, cancele antes com post_do_dia_cancelar.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: 'Opcional: id do anuncio no ML (MLB...). Vazio = proximo da fila.' },
+          quando: { type: 'string', description: 'Opcional: "YYYY-MM-DDTHH:MM", horario de Brasilia. Vazio = hoje no horario do post do dia.' },
+        },
+      },
+    },
+    async executar(e) {
+      const quando = e?.quando ? lerQuando(e.quando) : null;
+      if (e?.quando && !quando) return { erro: 'Horario invalido. Use "YYYY-MM-DDTHH:MM".' };
+      return prepararPostDoDia({ itemId: e?.itemId ? String(e.itemId) : undefined, quando: quando ?? undefined });
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'post_do_dia_legenda',
+      description: 'Troca a legenda do post do dia que ainda nao saiu (manda a previa de novo). Use quando o dono mandar uma legenda nova ou pedir para mudar a do post do dia.',
+      input_schema: { type: 'object', properties: { legenda: { type: 'string' } }, required: ['legenda'] },
+    },
+    async executar(e, ctx) {
+      return mudarLegendaDoPostDoDia(ctx?.conversa ?? '', String(e?.legenda ?? ''));
+    },
+  },
+  {
+    sistema: 'instagram',
+    definicao: {
+      name: 'post_do_dia_cancelar',
+      description: 'Cancela o post do dia que ainda nao saiu (hoje nao posta; amanha segue normal).',
+      input_schema: { type: 'object', properties: {} },
+    },
+    async executar(_e, ctx) {
+      return cancelarPostDoDia(ctx?.conversa);
     },
   },
 ];

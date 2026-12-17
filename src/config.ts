@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.13.0 (2026-12-08)',
+  appVersion: 'gerente v1.15.0 (2026-12-17)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -124,6 +124,23 @@ export const config = {
   instagramArquivo: process.env.INSTAGRAM_ARQUIVO || 'data/instagram.json',
   /** Fotos e videos recebidos no Telegram, servidos em BASE_URL/midia/... para a Meta buscar. */
   instagramMidiaPasta: process.env.INSTAGRAM_MIDIA_PASTA || 'data/instagram-midia',
+  // --- Post do dia (v1.15.0) -------------------------------------------------------------------
+  /** Hora (0-23, Brasilia) em que o post do dia vai ao ar. -1 desliga o post do dia. */
+  postDiaHora: numero(process.env.POST_DIA_HORA, 18),
+  /** Hora (0-23, Brasilia) em que a previa chega no Telegram. Ignorada no modo automatico. */
+  postDiaHoraPrevia: numero(process.env.POST_DIA_HORA_PREVIA, 9),
+  /** veto = sai sozinho, a previa da para cancelar ou trocar; aprovar = so sai com o botao; automatico = sem previa. */
+  postDiaModo: (['veto', 'aprovar', 'automatico'].includes((process.env.POST_DIA_MODO || '').trim()) ? process.env.POST_DIA_MODO!.trim() : 'veto') as 'veto' | 'aprovar' | 'automatico',
+  /** Dias da semana com post (0 = domingo ... 6 = sabado). Padrao: todos. */
+  postDiaDias: (process.env.POST_DIA_DIAS || '0,1,2,3,4,5,6').split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+  /** Mesmo produto so volta depois de N dias. */
+  postDiaRepetirDias: numero(process.env.POST_DIA_REPETIR_DIAS, 30),
+  /** Fotos do anuncio no carrossel (1 a 10). */
+  postDiaFotos: numero(process.env.POST_DIA_FOTOS, 5),
+  /** Fecho fixo da legenda. */
+  postDiaChamada: process.env.POST_DIA_CHAMADA || 'Compre no site mcs.ind.br (link na bio) ou no Mercado Livre. Atendimento no WhatsApp 62 9338-6776.',
+  /** Hashtags fixas (somadas as da IA, ate 30 no total). */
+  postDiaHashtags: process.env.POST_DIA_HASHTAGS || '#mcs #mcsimportados',
 
   /** Vigia de logins (v1.4): a cada N minutos confere os logins do ML e do Tiny nos servicos e
    * avisa no Telegram so quando algo muda. 0 desliga. */
