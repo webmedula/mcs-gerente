@@ -1,5 +1,16 @@
-# mcs-gerente — v1.13.0 (2026-12-08)
+# mcs-gerente — v1.14.0 (2026-12-17)
 
+> **v1.14.0:** **post do dia no Instagram.** Todo dia o Gerente escolhe sozinho um produto entre os mais vendidos dos
+> últimos 30 dias (lista da aba Vídeos do ml-analytics), pulando os pausados no ML e os que já saíram nos últimos 30 dias.
+> Usa o vídeo da aba Vídeos quando ele foi aprovado (vira reels); senão, até 5 fotos do anúncio em carrossel. A IA escreve a
+> legenda (sem preço) e no fim entram a chamada e as hashtags fixas. Modos (`POST_DIA_MODO`): **veto** (padrão: prévia às 9h
+> já agendada para as 18h, com botões Trocar produto e Cancelar), **aprovar** (só sai com o botão Agendar) e **automatico**
+> (sem prévia). Ferramentas: `post_do_dia_fila`, `post_do_dia_preparar`, `post_do_dia_legenda`, `post_do_dia_cancelar`.
+> Variáveis (todas opcionais): `POST_DIA_HORA` (18; -1 desliga), `POST_DIA_HORA_PREVIA` (9), `POST_DIA_MODO` (veto),
+> `POST_DIA_DIAS` (0,1,2,3,4,5,6; 0 = domingo), `POST_DIA_REPETIR_DIAS` (30), `POST_DIA_FOTOS` (5), `POST_DIA_CHAMADA`,
+> `POST_DIA_HASHTAGS`. Precisa do Instagram ligado (abaixo) e do ml-analytics. Teste: `GET /debug/post-do-dia?key=...`
+> (fila e histórico; `&preparar=1` prepara agora, `&item=MLB...` força um anúncio).
+>
 > **v1.13.0:** **posts no Instagram pelo Telegram.** O dono manda foto(s) ou vídeo ao bot (álbum vira carrossel, vídeo
 > sozinho vira reels) e pede "posta com a legenda X" (agora, ou "sexta às 18h"). A IA chama `instagram_preparar_post`,
 > que manda a **prévia** (fotos, legenda exata, horário) com os botões **Publicar/Agendar** e **Cancelar**. **Só o botão

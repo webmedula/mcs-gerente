@@ -158,7 +158,7 @@ export const FERRAMENTAS_DO_ATENDIMENTO = new Set([
 ]);
 
 /** Agenda, Notion e memoria de longo prazo sao do dono, no Telegram: ficam fora do chat dos paineis. */
-const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_|instagram_)/;
+const SO_NO_TELEGRAM = /^(agenda_|notion_|memoria_|instagram_|post_do_dia_)/;
 
 export function ferramentasDoPainel(todas: DefinicaoDeFerramenta[], perfil: PerfilDoPainel): DefinicaoDeFerramenta[] {
   const base = todas.filter((f) => !SO_NO_TELEGRAM.test(f.name));

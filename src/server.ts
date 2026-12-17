@@ -13,6 +13,7 @@ import { sistemasRoutes } from './routes/sistemas';
 import { diagnosticoRoutes } from './routes/diagnostico';
 import { chatRoutes } from './routes/chat';
 import { postagensRoutes } from './postagens';
+import { postDoDiaRoutes } from './postDoDia';
 
 export function buildServer() {
   const app = Fastify({ logger: false });
@@ -62,6 +63,7 @@ export function buildServer() {
   app.register(agendaDoDiaRoutes);
   app.register(qualidadeRoutes);
   app.register(postagensRoutes);
+  app.register(postDoDiaRoutes);
 
   app.setErrorHandler((err, _req, reply) => {
     logger.error('Erro nao tratado:', err.message, err.stack);

@@ -28,7 +28,7 @@ export type EstadoDoPost = 'rascunho' | 'agendado' | 'publicando' | 'publicado' 
 export interface Midia {
   nome: string;
   tipo: 'foto' | 'video';
-  /** file_id do Telegram: a previa reenvia a mesma foto sem subir de novo. */
+  /** file_id do Telegram: a previa reenvia a mesma foto sem subir de novo. Vazio (post do dia) = a previa manda pelo endereco publico. */
   fileId: string;
   largura?: number;
   altura?: number;
@@ -51,6 +51,8 @@ export interface Post {
   publicadoEm?: string;
   link?: string;
   erro?: string;
+  /** v1.14.0: post do dia (produto escolhido sozinho). modo veto = ja nasce agendado e a previa so tem Cancelar/Trocar. */
+  automatico?: { itemId: string; titulo: string; modo: 'veto' | 'aprovar' | 'automatico' };
 }
 
 interface Banco {
@@ -173,37 +175,45 @@ async function tirarBotoes(post: Post): Promise<void> {
 }
 
 async function enviarPrevia(post: Post): Promise<void> {
+  const origem = (m: Midia) => m.fileId || urlPublica(m);
   if (post.midias.length === 1) {
     const m = post.midias[0];
-    await telegramApi(m.tipo === 'video' ? 'sendVideo' : 'sendPhoto', { chat_id: post.chat, [m.tipo === 'video' ? 'video' : 'photo']: m.fileId });
+    await telegramApi(m.tipo === 'video' ? 'sendVideo' : 'sendPhoto', { chat_id: post.chat, [m.tipo === 'video' ? 'video' : 'photo']: origem(m) });
   } else {
     await telegramApi('sendMediaGroup', {
       chat_id: post.chat,
-      media: post.midias.map((m) => ({ type: m.tipo === 'video' ? 'video' : 'photo', media: m.fileId })),
+      media: post.midias.map((m) => ({ type: m.tipo === 'video' ? 'video' : 'photo', media: origem(m) })),
     });
   }
   const usuario = await conta().then((c) => (c.usuario ? ` @${c.usuario}` : '')).catch(() => '');
   const tipo = post.formato === 'story'
     ? `story${post.midias.length > 1 ? ` (${post.midias.length})` : ''}`
     : post.midias.length > 1 ? `carrossel com ${post.midias.length}` : post.midias[0].tipo === 'video' ? 'reels' : 'foto no feed';
+  const auto = post.automatico;
   const texto = [
-    `Previa do post no Instagram${usuario}`,
+    auto ? `📣 Post do dia no Instagram${usuario}: ${auto.titulo}` : `Previa do post no Instagram${usuario}`,
     `Tipo: ${tipo}`,
     `Quando: ${post.quando ? quandoPorExtenso(post.quando) : 'agora, ao tocar em Publicar'}`,
     '',
     post.formato === 'story' ? '(story nao tem legenda)' : `Legenda:\n${post.legenda || '(sem legenda)'}`,
     '',
-    post.quando ? 'Toque em Agendar para confirmar.' : 'Toque em Publicar para postar.',
+    auto?.modo === 'veto'
+      ? 'Ja esta agendado: sai sozinho no horario. Toque em Cancelar para nao postar hoje ou em Trocar para outro produto. Para mudar a legenda, me diga a nova.'
+      : auto
+        ? 'So sai se voce tocar em Agendar. Trocar escolhe outro produto.'
+        : post.quando ? 'Toque em Agendar para confirmar.' : 'Toque em Publicar para postar.',
   ].join('\n');
+  const botoes = auto?.modo === 'veto'
+    ? [{ text: '🔄 Trocar produto', callback_data: `ig:tr:${post.id}` }, { text: '❌ Cancelar', callback_data: `ig:no:${post.id}` }]
+    : [
+      { text: post.quando ? '✅ Agendar' : '✅ Publicar', callback_data: `ig:ok:${post.id}` },
+      ...(auto ? [{ text: '🔄 Trocar', callback_data: `ig:tr:${post.id}` }] : []),
+      { text: '❌ Cancelar', callback_data: `ig:no:${post.id}` },
+    ];
   const msg = await telegramApi('sendMessage', {
     chat_id: post.chat,
     text: texto.slice(0, 4096),
-    reply_markup: {
-      inline_keyboard: [[
-        { text: post.quando ? '✅ Agendar' : '✅ Publicar', callback_data: `ig:ok:${post.id}` },
-        { text: '❌ Cancelar', callback_data: `ig:no:${post.id}` },
-      ]],
-    },
+    reply_markup: { inline_keyboard: [botoes] },
   });
   post.previaMsgId = msg?.message_id;
 }
@@ -245,7 +255,7 @@ export async function prepararPost(chatId: string, pedido: PedidoDePost): Promis
 
   const b = await carregar();
   // Previa nova substitui a anterior ainda nao confirmada (ex.: "muda a legenda").
-  for (const velho of b.posts.filter((p) => p.chat === chatId && p.estado === 'rascunho')) {
+  for (const velho of b.posts.filter((p) => p.chat === chatId && p.estado === 'rascunho' && !p.automatico)) {
     velho.estado = 'cancelado';
     await tirarBotoes(velho);
   }
@@ -297,7 +307,9 @@ export async function tratarBotao(callback: any): Promise<void> {
   const post = b.posts.find((p) => p.id === id && p.chat === chatId);
   const responder = (text: string) => telegramApi('answerCallbackQuery', { callback_query_id: callback.id, text }).catch(() => undefined);
 
-  if (!post || post.estado !== 'rascunho') {
+  // v1.14.0: o post do dia no modo veto ja nasce agendado; Cancelar e Trocar valem enquanto nao sair.
+  const vetavel = post?.automatico && post.estado === 'agendado' && (acao === 'no' || acao === 'tr');
+  if (!post || (post.estado !== 'rascunho' && !vetavel)) {
     await responder(post ? `Esse post ja esta ${post.estado}.` : 'Previa nao encontrada.');
     await telegramApi('editMessageReplyMarkup', { chat_id: chatId, message_id: callback?.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
     return;
@@ -308,7 +320,19 @@ export async function tratarBotao(callback: any): Promise<void> {
     post.estado = 'cancelado';
     await salvar();
     await responder('Cancelado.');
-    await enviar(chatId, 'Cancelado. Nada foi postado.');
+    await enviar(chatId, post.automatico ? 'Cancelado. O post do dia de hoje nao vai sair; amanha tem outro.' : 'Cancelado. Nada foi postado.');
+    return;
+  }
+
+  if (acao === 'tr') {
+    post.estado = 'cancelado';
+    await salvar();
+    await responder('Escolhendo outro produto...');
+    if (!aoTrocar || !post.automatico) {
+      await enviar(chatId, 'Cancelado. Nao consegui escolher outro produto agora.');
+      return;
+    }
+    await aoTrocar(post).catch((err: any) => enviar(chatId, `Nao consegui trocar o produto: ${err?.message || err}`));
     return;
   }
 
@@ -329,6 +353,59 @@ export async function tratarBotao(callback: any): Promise<void> {
   await publicarPost(post);
 }
 
+// ------------------------------------------------------------------------- post do dia (v1.14.0)
+
+/** O post do dia registra aqui o que fazer no botao Trocar (evita import circular). */
+let aoTrocar: ((post: Post) => Promise<void>) | null = null;
+export function quandoTrocar(fn: (post: Post) => Promise<void>): void {
+  aoTrocar = fn;
+}
+
+/** Guarda bytes baixados (foto do anuncio ou video da aba Videos) como midia publica, sem file_id do Telegram. */
+export async function guardarMidia(chat: string, bytes: Buffer, tipo: 'foto' | 'video', largura?: number, altura?: number): Promise<Midia> {
+  const nome = `${randomBytes(16).toString('hex')}.${tipo === 'foto' ? 'jpg' : 'mp4'}`;
+  await fs.mkdir(config.instagramMidiaPasta, { recursive: true });
+  await fs.writeFile(join(config.instagramMidiaPasta, nome), bytes);
+  return { nome, tipo, fileId: '', largura, altura, chat, recebidaEm: new Date().toISOString(), usada: true };
+}
+
+/**
+ * Cria o post do dia. veto: ja nasce AGENDADO (sai sozinho; a previa tem Trocar/Cancelar). aprovar: rascunho com horario
+ * (so sai no botao Agendar). automatico: agendado sem previa.
+ */
+export async function criarPostDoDia(chat: string, midias: Midia[], legenda: string, quando: Date, automatico: NonNullable<Post['automatico']>): Promise<Post> {
+  const b = await carregar();
+  const post: Post = {
+    id: novoId(), chat, estado: automatico.modo === 'aprovar' ? 'rascunho' : 'agendado', formato: 'feed',
+    legenda: legenda.slice(0, MAX_LEGENDA), midias, quando: quando.toISOString(), criadoEm: new Date().toISOString(), automatico,
+  };
+  b.posts.push(post);
+  if (automatico.modo !== 'automatico') await enviarPrevia(post);
+  await salvar();
+  return post;
+}
+
+/** Posts do dia (para o historico e para nao repetir produto). */
+export async function postsDoDia(): Promise<Post[]> {
+  return (await carregar()).posts.filter((p) => p.automatico);
+}
+
+/** Troca a legenda do post do dia que ainda nao saiu. */
+export async function mudarLegendaDoPostDoDia(chatId: string, legenda: string): Promise<Record<string, unknown>> {
+  const b = await carregar();
+  const alvo = [...b.posts].reverse().find((p) => p.automatico && p.chat === chatId && (p.estado === 'agendado' || p.estado === 'rascunho'));
+  if (!alvo) return { erro: 'Nao ha post do dia esperando para sair.' };
+  const nova = legenda.trim();
+  if (!nova) return { erro: 'Legenda vazia.' };
+  if (nova.length > MAX_LEGENDA) return { erro: `Legenda com ${nova.length} caracteres; o Instagram aceita ate ${MAX_LEGENDA}.` };
+  if ((nova.match(/#/g) ?? []).length > 30) return { erro: 'O Instagram aceita no maximo 30 hashtags.' };
+  alvo.legenda = nova;
+  await tirarBotoes(alvo);
+  await enviarPrevia(alvo);
+  await salvar();
+  return { atualizado: true, id: alvo.id, quando: alvo.quando ? quandoPorExtenso(alvo.quando) : undefined, observacao: 'A previa nova ja esta no chat.' };
+}
+
 // ------------------------------------------------------------------------- consulta e cancelamento (ferramentas)
 
 const resumo = (p: Post) => ({
@@ -340,6 +417,7 @@ const resumo = (p: Post) => ({
   publicadoEm: p.publicadoEm ? quandoPorExtenso(p.publicadoEm) : undefined,
   link: p.link,
   erro: p.erro,
+  postDoDia: p.automatico ? p.automatico.titulo : undefined,
 });
 
 export async function listarPosts(): Promise<Record<string, unknown>> {
@@ -376,7 +454,8 @@ export async function rodarRelogio(agora = Date.now()): Promise<void> {
   const b = await carregar();
   let mudou = false;
   for (const p of b.posts) {
-    if (p.estado === 'rascunho' && agora - Date.parse(p.criadoEm) > 86400000) {
+    const passouDoHorario = p.automatico && p.quando && agora > Date.parse(p.quando) + 3600000;
+    if (p.estado === 'rascunho' && (agora - Date.parse(p.criadoEm) > 86400000 || passouDoHorario)) {
       p.estado = 'cancelado';
       mudou = true;
       await tirarBotoes(p);
