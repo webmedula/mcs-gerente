@@ -7,203 +7,262 @@ import { horaEmBrasilia } from './avisoPromocoes';
 import { diaDaSemanaEmBrasilia } from './radarMercado';
 import { provedorAtivo } from './assistant/provedores';
 import { instagramConfigurado } from './integracoes/instagram';
+import { facebookConfigurado } from './integracoes/facebook';
+import { tiktokConfigurado, cofreTiktok, concluirEntradaTiktok, urlDeEntradaTiktok } from './integracoes/tiktok';
+import { youtubeConfigurado, cofreYoutube, concluirEntradaYoutube, urlDeEntradaYoutube } from './integracoes/youtube';
+import { conferirEstado, novoEstado } from './integracoes/tokensOauth';
+import { gerarVideo } from './videoDoPost';
 import {
-  Midia, Post, criarPostDoDia, guardarMidia, mudarLegendaDoPostDoDia, postsDoDia, problemaDeProporcao, quandoPorExtenso, quandoTrocar, cancelarAgendado,
+  Midia, NOME_DA_REDE, Post, Rede, cancelarAgendado, criarPostDoDia, guardarMidia, mudarLegendaDoPostDoDia, postsDoDia, quandoPorExtenso, quandoTrocar,
 } from './postagens';
 
 /**
- * POST DO DIA NO INSTAGRAM (v1.15.0).
+ * POST DO DIA (v1.14.0; v1.16.0: produtos do SITE, em video, em 4 redes).
  *
- * Todo dia (POST_DIA_DIAS) o Gerente escolhe um produto e prepara o post sozinho:
- * 1. Fila: os anuncios que mais venderam nos ultimos 30 dias (lista da aba Videos do ml-analytics), tirando os que ja
- *    sairam nos ultimos POST_DIA_REPETIR_DIAS dias e os pausados no ML (sem estoque).
- * 2. Midia: o video da aba Videos quando ele foi APROVADO ou marcado publicado (vira reels); senao, ate POST_DIA_FOTOS
- *    fotos do anuncio em carrossel.
- * 3. Legenda: a IA escreve a partir do titulo e dos beneficios do anuncio (sem preco, que muda e difere entre site e ML);
- *    no fim vao a chamada fixa (POST_DIA_CHAMADA) e as hashtags fixas. Sem IA, uma legenda simples com os beneficios.
- * 4. Modo (POST_DIA_MODO):
- *    - veto (padrao): previa as POST_DIA_HORA_PREVIA h ja AGENDADA para POST_DIA_HORA h; sai sozinho, a menos que o dono
- *      toque em Cancelar ou Trocar produto.
- *    - aprovar: a previa tem Agendar; sem toque, nao sai.
- *    - automatico: sem previa; o dono recebe so o link depois.
+ * Todo dia (POST_DIA_DIAS) o Gerente escolhe um produto do site mcs.ind.br e prepara o post sozinho:
+ * 1. Fila: produtos a venda no site (com foto e estoque). Primeiro os que nunca sairam, depois os que sairam ha mais
+ *    tempo; nos empates, lancamentos e destaques. Nao repete antes de POST_DIA_REPETIR_DIAS dias.
+ * 2. Video vertical: o da aba Videos do ml-analytics quando o anuncio desse produto tem video APROVADO (com narracao);
+ *    senao o Gerente monta um com as fotos (as do anuncio do ML, maiores; sem anuncio, as do site), o nome, o preco e o Pix.
+ * 3. Legendas: a IA escreve o texto do produto (a partir da descricao do site); o Gerente monta a de cada rede com o
+ *    preco, o Pix, o link do produto e as hashtags (Instagram "link na bio"; Facebook e YouTube com o link; TikTok curto).
+ * 4. Modo (POST_DIA_MODO): veto (padrao: previa as 9h ja agendada para as 18h, com Trocar/Cancelar), aprovar, automatico.
+ * 5. Redes (POST_DIA_REDES): instagram, facebook, tiktok, youtube. So as configuradas entram.
  *
- * Leitura no ml-analytics (GET), escrita so no Instagram, pelo mesmo caminho dos posts manuais (postagens.ts).
+ * Leitura: site (API publica) e ml-analytics (GET). Escrita: so nas redes, pelo relogio de postagens.ts.
  */
 
-export interface LinhaDaFila {
-  itemId: string;
-  titulo: string;
-  unidades30: number;
-  video?: { situacao?: string } | null;
-}
-
-interface Ficha {
-  itemId: string;
-  titulo: string;
-  tituloSugerido?: string;
-  status: string | null;
-  fotos: string[];
-  beneficiosSugeridos: string[];
-  permalink?: string | null;
+export interface ProdutoDoSite {
+  codigo: string;
+  nome: string;
+  resumo?: string;
+  descricao?: string;
+  imagens: string[];
+  preco: number | null;
+  precoPix?: number | null;
+  compravel?: boolean;
+  destaque?: boolean;
+  lancamento?: boolean;
+  linha?: string;
+  disponibilidade?: { faixa?: string };
 }
 
 const ATIVOS = new Set(['agendado', 'rascunho', 'publicando', 'publicado']);
-
-/** Dia (AAAA-MM-DD, Brasilia) de um ISO. */
 const diaDe = (iso: string) => horaEmBrasilia(new Date(iso)).dia;
+const idDoPost = (p: Post) => p.automatico?.codigo ?? p.automatico?.itemId;
+
+export function redesAtivas(): Rede[] {
+  const ok: Record<Rede, () => boolean> = { instagram: instagramConfigurado, facebook: facebookConfigurado, tiktok: tiktokConfigurado, youtube: youtubeConfigurado };
+  return (config.postDiaRedes as Rede[]).filter((r) => ok[r]?.());
+}
+
+/** Produto pode ir para o post? Pura. */
+export function produtoServe(p: ProdutoDoSite): boolean {
+  const faixa = String(p.disponibilidade?.faixa ?? '');
+  return !!p.codigo && p.compravel !== false && (p.imagens?.length ?? 0) > 0 && !/esgot|indispon|sem/i.test(faixa);
+}
 
 /**
- * Ordem da fila: mais vendidos primeiro, sem os que sairam (ou estao para sair) nos ultimos N dias e sem os que ja
- * foram tentados hoje (cancelados ou trocados). Pura, exportada para teste.
+ * Ordem da fila. Fora: os que sairam (ou vao sair) nos ultimos N dias e os ja tentados hoje (cancelados/trocados).
+ * Depois: nunca postado primeiro, depois o postado ha mais tempo; empate = lancamento/destaque primeiro. Pura.
  */
-export function ordenarFila(linhas: LinhaDaFila[], historico: Post[], agora: Date, repetirDias: number): LinhaDaFila[] {
+export function ordenarFila(produtos: ProdutoDoSite[], historico: Post[], agora: Date, repetirDias: number): ProdutoDoSite[] {
   const hoje = horaEmBrasilia(agora).dia;
   const limite = agora.getTime() - repetirDias * 86400000;
   const fora = new Set<string>();
+  const ultimo = new Map<string, number>();
   for (const p of historico) {
-    const id = p.automatico?.itemId;
+    const id = idDoPost(p)?.toUpperCase();
     if (!id) continue;
     const quando = Date.parse(p.publicadoEm || p.quando || p.criadoEm);
-    if (ATIVOS.has(p.estado) && quando >= limite) fora.add(id);
+    if (ATIVOS.has(p.estado)) {
+      if (quando >= limite) fora.add(id);
+      ultimo.set(id, Math.max(ultimo.get(id) ?? 0, quando));
+    }
     if (diaDe(p.criadoEm) === hoje) fora.add(id);
   }
   const vistos = new Set<string>();
-  return linhas
-    .filter((l) => l.itemId && !fora.has(l.itemId) && !vistos.has(l.itemId) && vistos.add(l.itemId))
-    .sort((a, b) => (b.unidades30 || 0) - (a.unidades30 || 0));
+  const peso = (p: ProdutoDoSite) => (p.lancamento ? 2 : 0) + (p.destaque ? 1 : 0);
+  return produtos
+    .filter((p) => produtoServe(p) && !fora.has(p.codigo.toUpperCase()) && !vistos.has(p.codigo.toUpperCase()) && vistos.add(p.codigo.toUpperCase()))
+    .sort((a, b) => (ultimo.get(a.codigo.toUpperCase()) ?? 0) - (ultimo.get(b.codigo.toUpperCase()) ?? 0) || peso(b) - peso(a));
 }
 
-/** Ja tem post do dia criado hoje (qualquer estado, ate cancelado)? Pura. */
 export function jaFezHoje(historico: Post[], agora: Date): boolean {
   const hoje = horaEmBrasilia(agora).dia;
   return historico.some((p) => p.automatico && diaDe(p.criadoEm) === hoje);
 }
 
-/** Largura e altura de um JPEG (le os marcadores SOF). Pura, exportada para teste. */
-export function tamanhoDoJpeg(b: Buffer): { largura: number; altura: number } | null {
-  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
-  let i = 2;
-  while (i + 9 < b.length) {
-    if (b[i] !== 0xff) { i++; continue; }
-    const marca = b[i + 1];
-    if (marca === 0xd8 || marca === 0x01 || (marca >= 0xd0 && marca <= 0xd7)) { i += 2; continue; }
-    const tam = b.readUInt16BE(i + 2);
-    if ((marca >= 0xc0 && marca <= 0xcf) && marca !== 0xc4 && marca !== 0xc8 && marca !== 0xcc) {
-      return { altura: b.readUInt16BE(i + 5), largura: b.readUInt16BE(i + 7) };
-    }
-    i += 2 + tam;
-  }
-  return null;
+export const reais = (n: number) => `R$ ${n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+
+/** "R$ 35,99, ou R$ 34,91 no Pix". Pura. */
+export function textoDoPreco(p: Pick<ProdutoDoSite, 'preco' | 'precoPix'>, curto = false): string {
+  if (!p.preco) return '';
+  const pix = p.precoPix && p.precoPix < p.preco ? p.precoPix : null;
+  if (curto) return pix ? `${reais(p.preco)}  •  Pix ${reais(pix)}` : reais(p.preco);
+  return pix ? `${reais(p.preco)}, ou ${reais(pix)} no Pix` : reais(p.preco);
 }
 
-/** Junta legenda da IA + chamada fixa + hashtags, sem passar de 30 hashtags nem 2200 caracteres. Pura. */
-export function montarLegenda(corpo: string, chamada: string, hashtagsFixas: string): string {
-  const fixas = hashtagsFixas.split(/\s+/).filter((h) => /^#\S+$/.test(h));
-  const texto = corpo.trim();
-  const daIa = texto.match(/#[\p{L}\p{N}_]+/gu) ?? [];
-  const todas = [...new Set([...daIa, ...fixas].map((h) => h.toLowerCase()))].slice(0, 30);
-  const semTags = texto.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return [semTags, chamada.trim(), todas.join(' ')].filter(Boolean).join('\n\n').slice(0, 2200);
+const hashtagsDe = (t: string) => t.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+const semHashtags = (t: string) => t.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
+export interface Legendas {
+  legendas: Record<Rede, string>;
+  youtubeTitulo: string;
+  tags: string[];
 }
 
-/** Legenda sem IA: titulo + beneficios. Pura. */
-export function legendaSimples(f: Pick<Ficha, 'titulo' | 'beneficiosSugeridos'>): string {
-  const ben = (f.beneficiosSugeridos ?? []).filter(Boolean).slice(0, 4).map((b) => `✔️ ${b}`);
-  return [f.titulo, ...(ben.length ? ['', ...ben] : [])].join('\n');
+/** Monta a legenda de cada rede a partir do texto do produto (da IA ou simples). Pura, exportada para teste. */
+export function montarLegendas(corpo: string, p: ProdutoDoSite, link: string, o: { chamada: string; hashtags: string }): Legendas {
+  const tags = [...new Set([...hashtagsDe(corpo), ...o.hashtags.split(/\s+/).filter((h) => /^#\S+$/.test(h))].map((h) => h.toLowerCase()))].slice(0, 30);
+  const texto = semHashtags(corpo);
+  const preco = textoDoPreco(p);
+  const precoLinha = preco ? `💰 ${preco}` : '';
+  const junta = (...partes: string[]) => partes.filter(Boolean).join('\n\n');
+  const primeira = texto.split('\n').find((l) => l.trim())?.trim() ?? p.nome;
+  const tituloCurto = p.nome.length > 88 ? `${p.nome.slice(0, 85).replace(/\s+\S*$/, '')}…` : p.nome;
+  return {
+    legendas: {
+      instagram: junta(texto, precoLinha, `🛒 ${o.chamada.replace(/mcs\.ind\.br(?! \(link na bio\))/, 'mcs.ind.br (link na bio)')}`, tags.join(' ')).slice(0, 2200),
+      facebook: junta(texto, precoLinha, `👉 ${link}`, o.chamada, tags.join(' ')).slice(0, 5000),
+      tiktok: [primeira, preco ? `${preco} no site mcs.ind.br 🛒` : 'No site mcs.ind.br 🛒', tags.slice(0, 6).join(' ')].filter(Boolean).join(' ').slice(0, 2200),
+      youtube: junta(texto, preco, `Compre: ${link}`, o.chamada, [...tags.slice(0, 8), '#shorts'].join(' ')).slice(0, 5000),
+    },
+    youtubeTitulo: `${tituloCurto} #Shorts`.slice(0, 100),
+    tags: tags.map((t) => t.slice(1)).slice(0, 15),
+  };
 }
 
-async function escreverLegenda(f: Ficha): Promise<{ texto: string; porIa: boolean }> {
+/** Texto sem IA: nome + primeiras linhas de caracteristicas da descricao. Pura. */
+export function textoSimples(p: Pick<ProdutoDoSite, 'nome' | 'descricao' | 'resumo'>): string {
+  const itens = String(p.descricao ?? '').split('\n').map((l) => l.trim()).filter((l) => /^[-•*✔]/.test(l)).map((l) => l.replace(/^[-•*✔]+\s*/, '')).filter(Boolean).slice(0, 4);
+  return [p.nome, ...(itens.length ? ['', ...itens.map((i) => `✔️ ${i}`)] : p.resumo ? ['', p.resumo] : [])].join('\n');
+}
+
+async function escreverTexto(p: ProdutoDoSite): Promise<{ texto: string; porIa: boolean }> {
   const provedor = provedorAtivo();
-  if (!provedor.configurado()) return { texto: legendaSimples(f), porIa: false };
+  if (!provedor.configurado()) return { texto: textoSimples(p), porIa: false };
   try {
     const modelo = await provedor.resolverModelo();
-    const sistema = 'Voce escreve legendas de Instagram para a MCS, loja brasileira de produtos importados (utilidades, casa, pet, carro). ' +
-      'Responda SO com a legenda, em portugues do Brasil, sem aspas e sem comentarios. Formato: uma frase de abertura que prenda (dor ou ' +
-      'desejo do cliente), linha em branco, 2 a 4 beneficios curtos com um emoji cada, linha em branco, uma frase chamando para comprar, e ' +
-      'ate 5 hashtags do nicho no fim. Ate 600 caracteres. NAO cite preco, desconto, frete ou prazo. NAO invente caracteristica que nao ' +
-      'esteja nos dados. Nao escreva telefone nem site (a loja acrescenta).';
-    const pedido = `Produto: ${f.titulo}\nBeneficios e dados do anuncio:\n${(f.beneficiosSugeridos ?? []).map((b) => `- ${b}`).join('\n') || '- (sem dados extras)'}`;
+    const sistema = 'Voce escreve legendas de redes sociais (Instagram, Facebook, TikTok) para a MCS, loja brasileira de produtos importados. ' +
+      'Responda SO com o texto, em portugues do Brasil, sem aspas e sem comentarios. Formato: uma frase de abertura que prenda (dor ou desejo ' +
+      'do cliente) com um emoji, linha em branco, 3 ou 4 beneficios curtos, um por linha, cada um comecando com um emoji, e ate 5 hashtags ' +
+      'do nicho no fim. Ate 450 caracteres. NAO escreva preco, desconto, frete, prazo, telefone nem site (a loja acrescenta). NAO invente ' +
+      'caracteristica que nao esteja nos dados.';
+    const pedido = `Produto: ${p.nome}\nDepartamento: ${p.linha ?? '-'}\nDescricao do site:\n${String(p.descricao || p.resumo || '').slice(0, 2500)}`;
     const r = await provedor.conversar([provedor.mensagemDoUsuario(pedido)], modelo, sistema, []);
     const texto = r.texto.trim();
     if (texto.length < 20) throw new Error('resposta vazia');
     return { texto, porIa: true };
   } catch (err: any) {
-    logger.warn('[POST DO DIA] IA da legenda falhou, usando legenda simples:', err?.message || err);
-    return { texto: legendaSimples(f), porIa: false };
+    logger.warn('[POST DO DIA] IA da legenda falhou, usando texto simples:', err?.message || err);
+    return { texto: textoSimples(p), porIa: false };
   }
 }
 
-/** GET binario no ml-analytics (o video da aba Videos), pela mesma trava de leitura. */
-async function baixarDoAnalytics(caminho: string): Promise<Buffer> {
-  if (!requisicaoPermitida('analytics', 'GET', caminho)) throw new Error(`Bloqueado pela trava de leitura: GET ${caminho}`);
-  const s = sistemas().analytics;
-  if (!s.baseUrl) throw new Error('ml-analytics nao configurado no Gerente.');
-  const res = await fetch(`${s.baseUrl}${caminho}`, { headers: cabecalhoDaChave(s), signal: AbortSignal.timeout(120000) });
-  if (!res.ok) throw new Error(`ml-analytics respondeu HTTP ${res.status} ao baixar o video.`);
-  return Buffer.from(await res.arrayBuffer());
+// ------------------------------------------------------------------------- leituras
+
+async function lerJson(url: string): Promise<any> {
+  const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`Site respondeu HTTP ${res.status} em ${url.replace(config.siteBaseUrl, '')}.`);
+  return res.json();
 }
 
-/** Foto do anuncio do ML em JPEG (o ML serve .jpg trocando a extensao de .webp). */
-async function baixarFotoDoMl(url: string): Promise<Buffer | null> {
-  const tentativas = [url.replace(/\.webp(\?.*)?$/i, '.jpg'), url];
-  for (const u of [...new Set(tentativas)]) {
-    try {
-      const res = await fetch(u, { signal: AbortSignal.timeout(30000) });
-      if (!res.ok) continue;
-      const b = Buffer.from(await res.arrayBuffer());
-      if (b[0] === 0xff && b[1] === 0xd8) return b;
-    } catch {
-      /* tenta a proxima */
+/** Todos os produtos do catalogo do site (API publica). */
+export async function produtosDoSite(): Promise<ProdutoDoSite[]> {
+  const todos: ProdutoDoSite[] = [];
+  for (let pagina = 1; pagina <= 30; pagina++) {
+    const j = await lerJson(`${config.siteBaseUrl}/api/catalogo?porPagina=96&pagina=${pagina}`);
+    todos.push(...(Array.isArray(j?.itens) ? j.itens : []));
+    if (!j?.paginas || pagina >= j.paginas) break;
+  }
+  return todos;
+}
+
+async function produtoDoSite(codigo: string): Promise<ProdutoDoSite | null> {
+  try {
+    const j = await lerJson(`${config.siteBaseUrl}/api/produtos/${encodeURIComponent(codigo)}`);
+    return j?.produto ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const absoluta = (u: string) => (/^https?:\/\//.test(u) ? u : `${config.siteBaseUrl}${u.startsWith('/') ? '' : '/'}${u}`);
+export const linkDoProduto = (codigo: string) => `${config.siteBaseUrl}/produto/${encodeURIComponent(codigo)}`;
+
+/** Anuncio do ML de cada codigo (para fotos maiores e o video da aba Videos). Falha do analytics = mapa vazio. */
+async function anunciosPorCodigo(): Promise<Map<string, { itemId: string; fotos: string[] }>> {
+  const mapa = new Map<string, { itemId: string; fotos: string[] }>();
+  try {
+    const r = await chamar('analytics', '/api/vitrine-b2b/anuncios', { timeoutMs: 60000 });
+    for (const i of Array.isArray(r?.itens) ? r.itens : []) {
+      if (i?.sku && i?.itemId && !mapa.has(String(i.sku).toUpperCase())) mapa.set(String(i.sku).toUpperCase(), { itemId: String(i.itemId), fotos: Array.isArray(i.fotos) ? i.fotos : [] });
     }
+  } catch (err: any) {
+    logger.warn('[POST DO DIA] Sem anuncios do analytics (usa as fotos do site):', err?.message || err);
   }
-  return null;
+  return mapa;
 }
+
+async function baixar(url: string, cabecalhos: Record<string, string> = {}, ms = 30000): Promise<Buffer | null> {
+  try {
+    const res = await fetch(url, { headers: cabecalhos, signal: AbortSignal.timeout(ms) });
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/** Video aprovado da aba Videos (GET no analytics, pela trava de leitura). */
+async function videoAprovado(itemId: string): Promise<Buffer | null> {
+  try {
+    const r = await chamar('analytics', `/api/videos/${encodeURIComponent(itemId)}`, { timeoutMs: 15000 });
+    if (r?.situacao !== 'aprovado' && r?.situacao !== 'publicado') return null;
+    const caminho = `/api/videos/${encodeURIComponent(itemId)}/arquivo`;
+    if (!requisicaoPermitida('analytics', 'GET', caminho)) return null;
+    const s = sistemas().analytics;
+    return await baixar(`${s.baseUrl}${caminho}`, cabecalhoDaChave(s), 120000);
+  } catch {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------------- preparar
 
 export interface Preparado {
-  linha: LinhaDaFila;
-  ficha: Ficha;
-  midias: Midia[];
-  legenda: string;
+  produto: ProdutoDoSite;
+  video: Midia;
+  origemDoVideo: 'aba-videos' | 'gerado';
+  legendas: Legendas;
   porIa: boolean;
 }
 
-/** Monta midia + legenda de um produto. null = nao serve hoje (pausado, sem foto boa). */
-async function montarProduto(chat: string, linha: LinhaDaFila): Promise<Preparado | { pulado: string }> {
-  const ficha: Ficha = await chamar('analytics', `/api/videos/${encodeURIComponent(linha.itemId)}/ficha`, { timeoutMs: 30000 });
-  if (ficha.status && ficha.status !== 'active') return { pulado: `anuncio ${ficha.status} no ML` };
-  const midias: Midia[] = [];
-  const situacao = linha.video?.situacao;
-  if (situacao === 'aprovado' || situacao === 'publicado') {
-    try {
-      const bytes = await baixarDoAnalytics(`/api/videos/${encodeURIComponent(linha.itemId)}/arquivo`);
-      midias.push(await guardarMidia(chat, bytes, 'video', 1080, 1920));
-    } catch (err: any) {
-      logger.warn(`[POST DO DIA] Video de ${linha.itemId} nao baixou, vai com fotos:`, err?.message || err);
-    }
+async function montarProduto(chat: string, base: ProdutoDoSite, anuncios: Map<string, { itemId: string; fotos: string[] }>): Promise<Preparado | { pulado: string }> {
+  const produto = (await produtoDoSite(base.codigo)) ?? base;
+  if (!produtoServe(produto)) return { pulado: 'sem estoque, sem foto ou fora de venda no site' };
+  const anuncio = anuncios.get(produto.codigo.toUpperCase());
+  let bytes = anuncio ? await videoAprovado(anuncio.itemId) : null;
+  const origemDoVideo: Preparado['origemDoVideo'] = bytes ? 'aba-videos' : 'gerado';
+  if (!bytes) {
+    const max = Math.min(8, Math.max(1, Math.trunc(config.postDiaFotos)));
+    const urls = (anuncio?.fotos?.length ? anuncio.fotos : produto.imagens.map(absoluta)).slice(0, max);
+    const fotos: Buffer[] = [];
+    for (const u of urls) { const b = await baixar(u); if (b && b.length > 1000) fotos.push(b); }
+    if (!fotos.length && anuncio) for (const u of produto.imagens.slice(0, max).map(absoluta)) { const b = await baixar(u); if (b && b.length > 1000) fotos.push(b); }
+    if (!fotos.length) return { pulado: 'nao consegui baixar as fotos' };
+    bytes = await gerarVideo({
+      nome: produto.nome, preco: textoDoPreco(produto, true), site: config.siteBaseUrl.replace(/^https?:\/\//, ''),
+      rodape: ['Envio para todo o Brasil', 'WhatsApp (62) 9338-6776'], fotos,
+    });
   }
-  if (!midias.length) {
-    const max = Math.min(10, Math.max(1, Math.trunc(config.postDiaFotos)));
-    for (const url of ficha.fotos ?? []) {
-      if (midias.length >= max) break;
-      const b = await baixarFotoDoMl(url);
-      if (!b) continue;
-      const t = tamanhoDoJpeg(b);
-      if (!t || problemaDeProporcao({ tipo: 'foto', largura: t.largura, altura: t.altura }, 'feed')) continue;
-      midias.push(await guardarMidia(chat, b, 'foto', t.largura, t.altura));
-    }
-  }
-  if (!midias.length) return { pulado: 'sem foto em JPEG com proporcao aceita pelo Instagram' };
-  const { texto, porIa } = await escreverLegenda(ficha);
-  return { linha, ficha, midias, legenda: montarLegenda(texto, config.postDiaChamada, config.postDiaHashtags), porIa };
+  const video = await guardarMidia(chat, bytes, 'video', 1080, 1920);
+  const { texto, porIa } = await escreverTexto(produto);
+  const legendas = montarLegendas(texto, produto, linkDoProduto(produto.codigo), { chamada: config.postDiaChamada, hashtags: config.postDiaHashtags });
+  return { produto, video, origemDoVideo, legendas, porIa };
 }
 
-async function fila(agora: Date): Promise<LinhaDaFila[]> {
-  const r = await chamar('analytics', '/api/videos?limite=40', { timeoutMs: 30000 });
-  const linhas: LinhaDaFila[] = Array.isArray(r?.anuncios) ? r.anuncios : [];
-  return ordenarFila(linhas.filter((l) => (l.unidades30 || 0) > 0), await postsDoDia(), agora, config.postDiaRepetirDias);
-}
-
-/** Horario do post de hoje (Brasilia, -03:00). */
 function horarioDeHoje(agora: Date): Date {
   const { dia } = horaEmBrasilia(agora);
   return new Date(`${dia}T${String(config.postDiaHora).padStart(2, '0')}:00:00-03:00`);
@@ -211,58 +270,50 @@ function horarioDeHoje(agora: Date): Date {
 
 const chatDoDono = () => config.telegramChatIds[0] ?? '';
 
-/**
- * Escolhe e prepara o post. `itemId` forca um produto. `quando` padrao: hoje no POST_DIA_HORA (ou daqui a 10 min se ja passou).
- */
-export async function prepararPostDoDia(opcoes: { itemId?: string; quando?: Date; agora?: Date } = {}): Promise<Record<string, unknown>> {
-  if (!instagramConfigurado()) return { erro: 'Instagram nao ligado no Gerente (falta INSTAGRAM_TOKEN).' };
+export async function prepararPostDoDia(opcoes: { codigo?: string; quando?: Date; agora?: Date } = {}): Promise<Record<string, unknown>> {
+  const redes = redesAtivas();
+  if (!redes.length) return { erro: 'Nenhuma rede ligada no Gerente (Instagram, Facebook, TikTok ou YouTube). Veja /debug/post-do-dia.' };
   const chat = chatDoDono();
   if (!chat) return { erro: 'Falta TELEGRAM_CHAT_IDS.' };
   const agora = opcoes.agora ?? new Date();
   let quando = opcoes.quando ?? horarioDeHoje(agora);
   if (quando.getTime() < agora.getTime() + 5 * 60000) quando = new Date(agora.getTime() + 10 * 60000);
 
-  let candidatos: LinhaDaFila[];
-  if (opcoes.itemId) {
-    const id = opcoes.itemId.trim().toUpperCase();
-    if (!/^[A-Z]{3}\d+$/.test(id)) return { erro: 'Id de anuncio invalido (ex.: MLB1234567890).' };
-    candidatos = [{ itemId: id, titulo: id, unidades30: 0 }];
-    try {
-      const r = await chamar('analytics', `/api/videos/${id}`, { timeoutMs: 15000 });
-      if (r) candidatos[0].video = r;
-    } catch { /* sem video */ }
+  let candidatos: ProdutoDoSite[];
+  if (opcoes.codigo) {
+    const p = await produtoDoSite(opcoes.codigo.trim());
+    if (!p) return { erro: `Nao achei o produto ${opcoes.codigo} no site.` };
+    candidatos = [p];
   } else {
-    candidatos = (await fila(agora)).slice(0, 6);
+    candidatos = ordenarFila(await produtosDoSite(), await postsDoDia(), agora, config.postDiaRepetirDias).slice(0, 5);
   }
-  if (!candidatos.length) return { erro: `Nenhum produto disponivel: todos os mais vendidos ja sairam nos ultimos ${config.postDiaRepetirDias} dias.` };
+  if (!candidatos.length) return { erro: `Nenhum produto disponivel no site (todos ja sairam nos ultimos ${config.postDiaRepetirDias} dias ou estao sem estoque/foto).` };
 
+  const anuncios = await anunciosPorCodigo();
   const pulados: string[] = [];
-  for (const linha of candidatos) {
+  for (const c of candidatos) {
     let r: Preparado | { pulado: string };
     try {
-      r = await montarProduto(chat, linha);
+      r = await montarProduto(chat, c, anuncios);
     } catch (err: any) {
       r = { pulado: err?.message || String(err) };
     }
-    if ('pulado' in r) {
-      pulados.push(`${linha.titulo}: ${r.pulado}`);
-      continue;
-    }
-    const post = await criarPostDoDia(chat, r.midias, r.legenda, quando, {
-      itemId: linha.itemId, titulo: r.ficha.titulo || linha.titulo, modo: config.postDiaModo,
+    if ('pulado' in r) { pulados.push(`${c.nome}: ${r.pulado}`); continue; }
+    const post = await criarPostDoDia(chat, [r.video], r.legendas.legendas.instagram, quando, {
+      codigo: r.produto.codigo, titulo: r.produto.nome, modo: config.postDiaModo, redes,
+      legendas: r.legendas.legendas, youtubeTitulo: r.legendas.youtubeTitulo, tags: r.legendas.tags,
     });
-    logger.info(`[POST DO DIA] ${post.id} ${linha.itemId} (${r.midias.length} midia(s), legenda ${r.porIa ? 'IA' : 'simples'}) para ${quandoPorExtenso(post.quando!)}`);
+    logger.info(`[POST DO DIA] ${post.id} ${r.produto.codigo} (video ${r.origemDoVideo}, legenda ${r.porIa ? 'IA' : 'simples'}) para ${quandoPorExtenso(post.quando!)} em ${redes.join(',')}`);
     return {
-      preparado: true, id: post.id, produto: post.automatico!.titulo, itemId: linha.itemId, quando: quandoPorExtenso(post.quando!),
-      tipo: r.midias[0].tipo === 'video' ? 'reels' : r.midias.length > 1 ? `carrossel com ${r.midias.length}` : 'foto', modo: config.postDiaModo,
-      legendaPorIa: r.porIa, pulados,
+      preparado: true, id: post.id, produto: r.produto.nome, codigo: r.produto.codigo, link: linkDoProduto(r.produto.codigo),
+      quando: quandoPorExtenso(post.quando!), redes: redes.map((x) => NOME_DA_REDE[x]), video: r.origemDoVideo === 'aba-videos' ? 'da aba Videos (aprovado)' : 'montado com as fotos',
+      modo: config.postDiaModo, legendaPorIa: r.porIa, pulados,
       observacao: config.postDiaModo === 'automatico' ? 'Sem previa (modo automatico).' : 'A previa ja esta no chat.',
     };
   }
   return { erro: 'Nenhum dos produtos da fila serviu hoje.', pulados };
 }
 
-/** Botao Trocar: prepara outro produto para o mesmo horario. */
 async function trocar(post: Post): Promise<void> {
   const r = await prepararPostDoDia({ quando: post.quando ? new Date(post.quando) : undefined });
   if (r.erro) await enviar(post.chat, `Nao achei outro produto: ${r.erro}${Array.isArray(r.pulados) && r.pulados.length ? `\n${r.pulados.join('\n')}` : ''}`);
@@ -272,12 +323,10 @@ async function trocar(post: Post): Promise<void> {
 
 let tentouNoDia: string | null = null;
 
-/** Deve preparar agora? Pura, exportada para teste. */
 export function devePreparar(agora: Date, historico: Post[], o: { hora: number; horaPrevia: number; modo: string; dias: number[] }, tentouHoje: boolean): boolean {
   if (o.hora < 0 || tentouHoje) return false;
   if (!o.dias.includes(diaDaSemanaEmBrasilia(agora))) return false;
   const { hora } = horaEmBrasilia(agora);
-  // automatico prepara 1 h antes (tempo de baixar e da IA); com previa, na hora da previa (nunca depois do post).
   const inicio = o.modo === 'automatico' ? Math.max(0, o.hora - 1) : Math.min(o.horaPrevia, Math.max(0, o.hora - 1));
   if (hora < inicio || hora >= o.hora) return false;
   return !jaFezHoje(historico, agora);
@@ -301,24 +350,26 @@ export function startPostDoDia(): void {
     logger.info('[POST DO DIA] Desligado (POST_DIA_HORA=-1).');
     return;
   }
-  if (!instagramConfigurado() || !chatDoDono()) {
-    logger.info('[POST DO DIA] Desligado (falta INSTAGRAM_TOKEN ou TELEGRAM_CHAT_IDS).');
+  if (!chatDoDono()) {
+    logger.info('[POST DO DIA] Desligado (falta TELEGRAM_CHAT_IDS).');
     return;
   }
   setInterval(() => void rodar().catch((err) => logger.warn('[POST DO DIA]', err?.message || err)), 5 * 60000).unref();
-  logger.info(`[POST DO DIA] Ligado: ${config.postDiaHora}h, modo ${config.postDiaModo}, dias ${config.postDiaDias.join(',')}.`);
+  logger.info(`[POST DO DIA] Ligado: ${config.postDiaHora}h, modo ${config.postDiaModo}, redes ligadas agora: ${redesAtivas().join(', ') || 'nenhuma'}.`);
 }
 
 // ------------------------------------------------------------------------- ferramentas e rotas
 
 export async function filaDoPostDoDia(): Promise<Record<string, unknown>> {
   const agora = new Date();
-  const proximos = (await fila(agora)).slice(0, 7).map((l) => ({ itemId: l.itemId, titulo: l.titulo, vendas30d: l.unidades30, temVideoAprovado: l.video?.situacao === 'aprovado' || l.video?.situacao === 'publicado' }));
+  const proximos = ordenarFila(await produtosDoSite(), await postsDoDia(), agora, config.postDiaRepetirDias).slice(0, 7)
+    .map((p) => ({ codigo: p.codigo, nome: p.nome, preco: textoDoPreco(p), link: linkDoProduto(p.codigo) }));
   const historico = (await postsDoDia()).slice(-10).reverse().map((p) => ({
-    id: p.id, produto: p.automatico?.titulo, estado: p.estado, quando: p.quando ? quandoPorExtenso(p.quando) : undefined, link: p.link, erro: p.erro,
+    id: p.id, produto: p.automatico?.titulo, estado: p.estado, quando: p.quando ? quandoPorExtenso(p.quando) : undefined,
+    redes: p.automatico?.resultados ?? (p.link ? { instagram: { link: p.link } } : undefined), erro: p.erro,
   }));
   return {
-    ligado: config.postDiaHora >= 0 && instagramConfigurado(),
+    ligado: config.postDiaHora >= 0, redesLigadas: redesAtivas().map((r) => NOME_DA_REDE[r]),
     horario: `${config.postDiaHora}h`, previa: config.postDiaModo === 'automatico' ? 'sem previa' : `${config.postDiaHoraPrevia}h`, modo: config.postDiaModo,
     dias: config.postDiaDias, naoRepeteEmDias: config.postDiaRepetirDias, proximos, historico,
   };
@@ -332,12 +383,61 @@ export async function cancelarPostDoDia(chatId: string | undefined): Promise<Rec
 
 export { mudarLegendaDoPostDoDia };
 
+export async function estadoDasRedes(): Promise<Record<string, unknown>> {
+  return {
+    instagram: { ligado: instagramConfigurado() },
+    facebook: { ligado: facebookConfigurado() },
+    tiktok: { ligado: tiktokConfigurado(), ...(tiktokConfigurado() ? await cofreTiktok.estado() : {}), privacidade: config.tiktokPrivacidade },
+    youtube: { ligado: youtubeConfigurado(), ...(youtubeConfigurado() ? await cofreYoutube.estado() : {}), privacidade: config.youtubePrivacidade },
+  };
+}
+
 export async function postDoDiaRoutes(app: FastifyInstance): Promise<void> {
-  /** /debug/post-do-dia?key= mostra horario, modo, os proximos da fila e o historico. Com ?preparar=1 prepara agora. */
+  /** /debug/post-do-dia?key= : redes, fila e historico. &preparar=1 prepara agora; &codigo=XYZ forca um produto do site. */
   app.get('/debug/post-do-dia', async (req) => {
-    const q = (req.query ?? {}) as { preparar?: string; item?: string };
+    const q = (req.query ?? {}) as { preparar?: string; codigo?: string };
     const saida: Record<string, unknown> = await filaDoPostDoDia().catch((err: any) => ({ erro: err?.message || String(err) }));
-    if (q.preparar === '1') saida.preparado = await prepararPostDoDia({ itemId: q.item || undefined });
+    saida.redes = await estadoDasRedes();
+    if (q.preparar === '1') saida.preparado = await prepararPostDoDia({ codigo: q.codigo || undefined });
     return saida;
+  });
+
+  /**
+   * Login de uma vez no TikTok e no YouTube: /oauth/<rede>/entrar?key=SERVICE_API_KEY leva para a tela da rede, que
+   * volta em /oauth/<rede>/volta com o codigo; o Gerente troca pelo token e guarda em data/ (renova sozinho).
+   */
+  const redesOauth = {
+    tiktok: { nome: 'TikTok', ligado: tiktokConfigurado, url: urlDeEntradaTiktok, concluir: concluirEntradaTiktok, falta: 'TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET' },
+    youtube: { nome: 'YouTube', ligado: youtubeConfigurado, url: urlDeEntradaYoutube, concluir: concluirEntradaYoutube, falta: 'YOUTUBE_CLIENT_ID e YOUTUBE_CLIENT_SECRET' },
+  } as const;
+  const pagina = (titulo: string, texto: string) =>
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${titulo}</title>` +
+    `<body style="font-family:system-ui;max-width:520px;margin:60px auto;padding:0 20px"><h2>${titulo}</h2><p>${texto}</p></body>`;
+  const escapar = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+  app.get('/oauth/:rede/entrar', async (req, reply) => {
+    const r = redesOauth[(req.params as { rede: string }).rede as keyof typeof redesOauth];
+    if (!r) return reply.code(404).send({ mensagem: 'nao encontrado' });
+    if (!config.serviceApiKey || (req.query as { key?: string })?.key !== config.serviceApiKey) {
+      return reply.code(401).type('text/html').send(pagina('Acesso negado', 'Abra este endereco com ?key=SUA_SERVICE_API_KEY no fim.'));
+    }
+    if (!r.ligado()) return reply.code(503).type('text/html').send(pagina(`${r.nome} nao configurado`, `Coloque ${r.falta} (e BASE_URL) no Gerente e reinicie.`));
+    return reply.redirect(r.url(novoEstado()));
+  });
+
+  app.get('/oauth/:rede/volta', async (req, reply) => {
+    const r = redesOauth[(req.params as { rede: string }).rede as keyof typeof redesOauth];
+    if (!r) return reply.code(404).send({ mensagem: 'nao encontrado' });
+    const q = (req.query ?? {}) as { code?: string; state?: string; error?: string; error_description?: string };
+    reply.type('text/html');
+    if (!conferirEstado(q.state)) return reply.code(400).send(pagina('Link vencido', 'Comece de novo pelo endereco /oauth/.../entrar (vale 15 minutos).'));
+    if (q.error || !q.code) return reply.code(400).send(pagina(`${r.nome} recusou`, escapar(q.error_description || q.error || 'sem codigo')));
+    try {
+      await r.concluir(q.code);
+      logger.info(`[POST DO DIA] ${r.nome} conectado.`);
+      return reply.send(pagina(`${r.nome} conectado ✅`, 'Pode fechar esta pagina. O post do dia ja vai sair nesta rede tambem.'));
+    } catch (err: any) {
+      return reply.code(502).send(pagina(`Nao consegui conectar o ${r.nome}`, escapar(err?.message || String(err))));
+    }
   });
 }

@@ -5,6 +5,9 @@ import { randomBytes } from 'node:crypto';
 import { config } from './config';
 import { logger } from './logger';
 import { telegramApi, enviar } from './routes/telegram';
+import { publicarNoFacebook } from './integracoes/facebook';
+import { publicarNoTiktok } from './integracoes/tiktok';
+import { publicarNoYoutube } from './integracoes/youtube';
 import {
   conta, estadoDoInstagram, Formato, instagramConfigurado, limiteDePostagem, publicar, renovarTokenSePreciso, validadeDoToken,
 } from './integracoes/instagram';
@@ -22,6 +25,9 @@ import {
  *
  * Tudo fica em INSTAGRAM_ARQUIVO (data/instagram.json): monte /app/data como volume para nao perder os agendados no deploy.
  */
+
+export type Rede = 'instagram' | 'facebook' | 'tiktok' | 'youtube';
+export const NOME_DA_REDE: Record<Rede, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' };
 
 export type EstadoDoPost = 'rascunho' | 'agendado' | 'publicando' | 'publicado' | 'erro' | 'cancelado';
 
@@ -52,7 +58,20 @@ export interface Post {
   link?: string;
   erro?: string;
   /** v1.15.0: post do dia (produto escolhido sozinho). modo veto = ja nasce agendado e a previa so tem Cancelar/Trocar. */
-  automatico?: { itemId: string; titulo: string; modo: 'veto' | 'aprovar' | 'automatico' };
+  automatico?: {
+    /** v1.14.0 (produto do ML). */
+    itemId?: string;
+    /** v1.16.0: codigo do produto no site mcs.ind.br. */
+    codigo?: string;
+    titulo: string;
+    modo: 'veto' | 'aprovar' | 'automatico';
+    /** v1.16.0: o mesmo video em varias redes, cada uma com a sua legenda. Sem redes = so Instagram (v1.14.0). */
+    redes?: Rede[];
+    legendas?: Partial<Record<Rede, string>>;
+    youtubeTitulo?: string;
+    tags?: string[];
+    resultados?: Partial<Record<Rede, { link?: string; erro?: string; privado?: boolean }>>;
+  };
 }
 
 interface Banco {
@@ -190,9 +209,10 @@ async function enviarPrevia(post: Post): Promise<void> {
     ? `story${post.midias.length > 1 ? ` (${post.midias.length})` : ''}`
     : post.midias.length > 1 ? `carrossel com ${post.midias.length}` : post.midias[0].tipo === 'video' ? 'reels' : 'foto no feed';
   const auto = post.automatico;
+  const redes = auto?.redes?.length ? auto.redes.map((r) => NOME_DA_REDE[r]).join(', ') : '';
   const texto = [
-    auto ? `📣 Post do dia no Instagram${usuario}: ${auto.titulo}` : `Previa do post no Instagram${usuario}`,
-    `Tipo: ${tipo}`,
+    auto ? `📣 Post do dia: ${auto.titulo}` : `Previa do post no Instagram${usuario}`,
+    redes ? `Redes: ${redes}` : `Tipo: ${tipo}${auto ? ` no Instagram${usuario}` : ''}`,
     `Quando: ${post.quando ? quandoPorExtenso(post.quando) : 'agora, ao tocar em Publicar'}`,
     '',
     post.formato === 'story' ? '(story nao tem legenda)' : `Legenda:\n${post.legenda || '(sem legenda)'}`,
@@ -273,7 +293,63 @@ export async function prepararPost(chatId: string, pedido: PedidoDePost): Promis
   };
 }
 
+/** v1.16.0: o mesmo video em cada rede do post do dia. Uma rede que falha nao impede as outras. */
+async function publicarEmRedes(post: Post): Promise<void> {
+  const auto = post.automatico!;
+  const video = post.midias.find((m) => m.tipo === 'video');
+  if (!video) throw new Error('Post do dia sem video.');
+  const bytes = await fs.readFile(join(config.instagramMidiaPasta, video.nome));
+  const leg = (r: Rede) => auto.legendas?.[r] ?? post.legenda;
+  auto.resultados = auto.resultados ?? {};
+  for (const rede of auto.redes ?? []) {
+    if (auto.resultados[rede]?.link || (auto.resultados[rede] && !auto.resultados[rede]!.erro)) continue; // ja saiu nessa rede
+    try {
+      if (rede === 'instagram') {
+        const r = await publicar([{ tipo: 'video', url: urlPublica(video) }], leg('instagram'), 'feed');
+        auto.resultados.instagram = { link: r.link };
+      } else if (rede === 'facebook') {
+        auto.resultados.facebook = { link: (await publicarNoFacebook(urlPublica(video), leg('facebook'), auto.titulo)).link };
+      } else if (rede === 'tiktok') {
+        const r = await publicarNoTiktok(bytes, leg('tiktok'));
+        auto.resultados.tiktok = { link: r.link, privado: r.privado };
+      } else if (rede === 'youtube') {
+        const r = await publicarNoYoutube(bytes, auto.youtubeTitulo || auto.titulo, leg('youtube'), auto.tags ?? []);
+        auto.resultados.youtube = { link: r.link, privado: r.privacidade !== 'public' };
+      }
+    } catch (err: any) {
+      auto.resultados[rede] = { erro: err?.message || String(err) };
+      logger.warn(`[POST DO DIA] ${rede} falhou no post ${post.id}:`, auto.resultados[rede]!.erro);
+    }
+    await salvar();
+  }
+  const ok = (auto.redes ?? []).filter((r) => !auto.resultados![r]?.erro);
+  post.estado = ok.length ? 'publicado' : 'erro';
+  post.publicadoEm = ok.length ? new Date().toISOString() : undefined;
+  post.link = ok.map((r) => auto.resultados![r]?.link).find(Boolean);
+  post.erro = ok.length ? undefined : 'Nenhuma rede aceitou o post.';
+  await salvar();
+  const linhas = (auto.redes ?? []).map((r) => {
+    const x = auto.resultados![r]!;
+    if (x.erro) return `❌ ${NOME_DA_REDE[r]}: ${x.erro}`;
+    return `✅ ${NOME_DA_REDE[r]}${x.privado ? ' (privado ate a rede aprovar o app)' : ''}${x.link ? `: ${x.link}` : ''}`;
+  });
+  await enviar(post.chat, `${ok.length ? '📣 Post do dia publicado' : 'O post do dia nao saiu'}: ${auto.titulo}\n\n${linhas.join('\n')}`);
+}
+
 async function publicarPost(post: Post): Promise<void> {
+  if (post.automatico?.redes?.length) {
+    post.estado = 'publicando';
+    await salvar();
+    try {
+      await publicarEmRedes(post);
+    } catch (err: any) {
+      post.estado = 'erro';
+      post.erro = err?.message || String(err);
+      await salvar();
+      await enviar(post.chat, `O post do dia nao saiu: ${post.erro}`);
+    }
+    return;
+  }
   const b = await carregar();
   post.estado = 'publicando';
   await salvar();
@@ -400,6 +476,8 @@ export async function mudarLegendaDoPostDoDia(chatId: string, legenda: string): 
   if (nova.length > MAX_LEGENDA) return { erro: `Legenda com ${nova.length} caracteres; o Instagram aceita ate ${MAX_LEGENDA}.` };
   if ((nova.match(/#/g) ?? []).length > 30) return { erro: 'O Instagram aceita no maximo 30 hashtags.' };
   alvo.legenda = nova;
+  // v1.16.0: a legenda que o dono mandou vale igual em todas as redes (no YouTube vira a descricao).
+  if (alvo.automatico?.legendas) for (const r of Object.keys(alvo.automatico.legendas) as Rede[]) alvo.automatico.legendas[r] = nova.slice(0, r === 'tiktok' ? 2200 : 5000);
   await tirarBotoes(alvo);
   await enviarPrevia(alvo);
   await salvar();

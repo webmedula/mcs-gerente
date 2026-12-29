@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** v1.15.0: post do dia no Instagram, com fetch simulado (analytics, foto do ML, Telegram e Meta). */
+/** v1.16.0: post do dia com produto do site, em video, em 4 redes. fetch simulado; video montado e trocado por bytes falsos. */
 const pasta = mkdtempSync(join(tmpdir(), 'pdd-'));
 process.env.INSTAGRAM_TOKEN = 'IGtoken';
 process.env.BASE_URL = 'https://gerente.teste';
@@ -15,46 +15,64 @@ process.env.ANALYTICS_BASE_URL = 'https://analytics.teste';
 process.env.ANALYTICS_API_KEY = 'chave';
 process.env.ANTHROPIC_API_KEY = '';
 process.env.OPENROUTER_API_KEY = '';
+process.env.SITE_BASE_URL = 'https://site.teste';
+process.env.FACEBOOK_PAGE_TOKEN = 'EAApagina';
+process.env.FACEBOOK_PAGE_ID = '555';
+process.env.TIKTOK_CLIENT_KEY = 'tk';
+process.env.TIKTOK_CLIENT_SECRET = 'ts';
+process.env.TIKTOK_ARQUIVO = join(pasta, 'tiktok.json');
+process.env.YOUTUBE_CLIENT_ID = 'yc';
+process.env.YOUTUBE_CLIENT_SECRET = 'ys';
+process.env.YOUTUBE_ARQUIVO = join(pasta, 'youtube.json');
+
+vi.mock('./videoDoPost', async (orig) => ({ ...(await orig<any>()), gerarVideo: vi.fn(async () => Buffer.from('MP4-FALSO-GERADO')) }));
+
+// tokens ja "logados" (o login de verdade e no navegador)
+mkdirSync(pasta, { recursive: true });
+const futuro = Date.now() + 86400000;
+writeFileSync(join(pasta, 'tiktok.json'), JSON.stringify({ accessToken: 'act', refreshToken: 'rft', venceEm: futuro, guardadoEm: 'x' }));
+writeFileSync(join(pasta, 'youtube.json'), JSON.stringify({ accessToken: 'yat', refreshToken: 'yrt', venceEm: futuro, guardadoEm: 'x' }));
 
 const ig = await import('./integracoes/instagram');
+const tt = await import('./integracoes/tiktok');
 const post = await import('./postagens');
 const pdd = await import('./postDoDia');
-
-/** JPEG minimo com SOF0 de largura x altura. */
-function jpeg(largura: number, altura: number): Buffer {
-  const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, altura >> 8, altura & 255, largura >> 8, largura & 255, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1]);
-  return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0]), sof, Buffer.from([0xff, 0xd9])]);
-}
+const video = await import('./videoDoPost');
 
 const chamadas: Array<{ url: string; corpo: any; metodo: string }> = [];
-let anuncios: any[] = [];
-const fichas: Record<string, any> = {};
+let catalogo: any[] = [];
+const produtos: Record<string, any> = {};
+let videoDoAnalytics: any = null;
+let falhaTiktok = false;
+
+const prod = (codigo: string, extra: any = {}) => ({
+  codigo, nome: `Produto ${codigo}`, imagens: [`/media/${codigo}-1.jpg`], preco: 35.99, precoPix: 34.91, compravel: true,
+  disponibilidade: { faixa: 'disponivel' }, descricao: 'Bom produto\n- Antichama\n- Resiste ao sol', ...extra,
+});
 
 beforeEach(() => {
   chamadas.length = 0;
   ig._limparInstagram();
   ig._tempos.intervaloMs = 1;
-  anuncios = [
-    { itemId: 'MLB1', titulo: 'Lanterna tatica', unidades30: 50, video: null },
-    { itemId: 'MLB2', titulo: 'Tapete pet', unidades30: 80, video: { situacao: 'aprovado' } },
-    { itemId: 'MLB3', titulo: 'Sensor TPMS', unidades30: 10, video: null },
-  ];
-  fichas.MLB1 = { itemId: 'MLB1', titulo: 'Lanterna Tatica LED', status: 'active', fotos: ['https://http2.mlstatic.com/a.webp', 'https://http2.mlstatic.com/alta.jpg'], beneficiosSugeridos: ['Bateria recarregavel', 'Zoom'] };
-  fichas.MLB2 = { itemId: 'MLB2', titulo: 'Tapete Higienico', status: 'paused', fotos: [], beneficiosSugeridos: [] };
-  fichas.MLB3 = { itemId: 'MLB3', titulo: 'Sensor TPMS', status: 'active', fotos: ['https://http2.mlstatic.com/s.jpg'], beneficiosSugeridos: [] };
+  tt._temposTiktok.intervaloMs = 1;
+  videoDoAnalytics = null;
+  falhaTiktok = false;
+  catalogo = [prod('A1'), prod('B2', { lancamento: true }), prod('C3', { compravel: false }), prod('D4', { imagens: [] })];
+  for (const p of catalogo) produtos[p.codigo] = p;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => {
     const metodo = init?.method ?? 'GET';
     let corpo: any = init?.body;
-    try { corpo = JSON.parse(corpo); } catch { corpo = corpo ? Object.fromEntries(new URLSearchParams(corpo)) : undefined; }
+    if (typeof corpo === 'string') { try { corpo = JSON.parse(corpo); } catch { corpo = Object.fromEntries(new URLSearchParams(corpo)); } }
     chamadas.push({ url, corpo, metodo });
     const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
-    if (url.startsWith('https://analytics.teste/api/videos?')) return ok({ anuncios });
-    const f = url.match(/analytics\.teste\/api\/videos\/(MLB\d+)\/ficha$/);
-    if (f) return ok(fichas[f[1]]);
-    if (url.endsWith('/a.jpg')) return new Response(jpeg(1200, 1200), { status: 200 });
-    if (url.endsWith('/alta.jpg')) return new Response(jpeg(1080, 1920), { status: 200 }); // vertical demais: fica fora
-    if (url.endsWith('/s.jpg')) return new Response(jpeg(1000, 1000), { status: 200 });
-    if (url.includes('mlstatic')) return new Response('x', { status: 404 });
+    if (url.startsWith('https://site.teste/api/catalogo')) return ok({ itens: catalogo, paginas: 1 });
+    const pr = url.match(/site\.teste\/api\/produtos\/(.+)$/);
+    if (pr) return produtos[decodeURIComponent(pr[1])] ? ok({ produto: produtos[decodeURIComponent(pr[1])] }) : new Response('{}', { status: 404 });
+    if (url.startsWith('https://site.teste/media/')) return new Response(Buffer.alloc(2000, 1), { status: 200 });
+    if (url === 'https://analytics.teste/api/vitrine-b2b/anuncios') return ok({ itens: [{ sku: 'B2', itemId: 'MLB22', fotos: ['https://http2.mlstatic.com/b2-grande.jpg'] }] });
+    if (url === 'https://analytics.teste/api/videos/MLB22') return ok(videoDoAnalytics);
+    if (url === 'https://analytics.teste/api/videos/MLB22/arquivo') return new Response(Buffer.from('MP4-DA-ABA-VIDEOS'), { status: 200 });
+    if (url.includes('mlstatic.com')) return new Response(Buffer.alloc(3000, 2), { status: 200 });
     if (url.includes('api.telegram.org/bot')) {
       if (url.endsWith('/sendMessage')) return ok({ ok: true, result: { message_id: 900 } });
       return ok({ ok: true, result: true });
@@ -62,10 +80,22 @@ beforeEach(() => {
     if (url.includes('graph.instagram.com')) {
       if (url.includes('/me?')) return ok({ user_id: '1789', username: 'mcs.oficial' });
       if (url.includes('fields=status_code')) return ok({ status_code: 'FINISHED' });
-      if (url.includes('fields=permalink')) return ok({ permalink: 'https://www.instagram.com/p/DIA/' });
-      if (url.endsWith('/1789/media')) return ok({ id: `c${chamadas.length}` });
+      if (url.includes('fields=permalink')) return ok({ permalink: 'https://www.instagram.com/reel/DIA/' });
+      if (url.endsWith('/1789/media')) return ok({ id: 'c1' });
       if (url.endsWith('/1789/media_publish')) return ok({ id: 'pub1' });
     }
+    if (url.includes('graph.facebook.com')) {
+      if (url.endsWith('/555/videos')) return ok({ id: 'fbv1' });
+      if (url.includes('/fbv1?')) return ok({ permalink_url: '/mcs/videos/fbv1/' });
+    }
+    if (url.startsWith('https://open.tiktokapis.com')) {
+      if (url.endsWith('/creator_info/query/')) return ok({ data: { privacy_level_options: ['SELF_ONLY'], creator_username: 'mcs' }, error: { code: 'ok' } });
+      if (url.endsWith('/video/init/')) return falhaTiktok ? ok({ error: { code: 'spam_risk_too_many_posts', message: 'x' } }) : ok({ data: { publish_id: 'p1', upload_url: 'https://upload.tiktok.teste/u1' }, error: { code: 'ok' } });
+      if (url.endsWith('/status/fetch/')) return ok({ data: { status: 'PUBLISH_COMPLETE', publicaly_available_post_id: [] }, error: { code: 'ok' } });
+    }
+    if (url === 'https://upload.tiktok.teste/u1') return new Response('', { status: 201 });
+    if (url.startsWith('https://www.googleapis.com/upload/youtube/v3/videos')) return new Response('{}', { status: 200, headers: { location: 'https://upload.youtube.teste/s1' } });
+    if (url === 'https://upload.youtube.teste/s1') return ok({ id: 'yt1', status: { privacyStatus: 'private' } });
     throw new Error(`sem rota: ${metodo} ${url}`);
   }));
 });
@@ -74,90 +104,111 @@ afterEach(() => vi.unstubAllGlobals());
 const doTelegram = (metodo: string) => chamadas.filter((c) => c.url.endsWith(`/${metodo}`));
 
 describe('regras puras', () => {
-  it('le o tamanho do JPEG', () => {
-    expect(pdd.tamanhoDoJpeg(jpeg(1200, 900))).toEqual({ largura: 1200, altura: 900 });
-    expect(pdd.tamanhoDoJpeg(Buffer.from('nao'))).toBeNull();
+  it('fila: so o que esta a venda com foto; nunca postado primeiro, lancamento na frente; sem repetir', () => {
+    const agora = new Date('2026-12-29T15:00:00Z');
+    expect(pdd.ordenarFila(catalogo, [], agora, 30).map((p) => p.codigo)).toEqual(['B2', 'A1']);
+    const p = (codigo: string, estado: any, criadoEm: string) => ({ id: codigo, chat: '42', estado, formato: 'feed', legenda: '', midias: [], criadoEm, quando: criadoEm, automatico: { codigo, titulo: codigo, modo: 'veto' } }) as any;
+    expect(pdd.ordenarFila(catalogo, [p('B2', 'publicado', '2026-12-20T21:00:00Z')], agora, 30).map((x) => x.codigo)).toEqual(['A1']);
+    const velhos = [p('A1', 'publicado', '2026-10-20T21:00:00Z'), p('B2', 'publicado', '2026-10-01T21:00:00Z')];
+    expect(pdd.ordenarFila(catalogo, velhos, agora, 30).map((x) => x.codigo)).toEqual(['B2', 'A1']);
+    expect(pdd.ordenarFila(catalogo, [p('B2', 'cancelado', '2026-12-29T12:00:00Z')], agora, 30).map((x) => x.codigo)).toEqual(['A1']);
   });
 
-  it('legenda: junta chamada e hashtags sem repetir e sem passar de 30', () => {
-    const l = pdd.montarLegenda('Luz forte!\n\n✔️ Zoom #lanterna #MCS', 'Compre no site.', '#mcs #camping');
-    expect(l).toBe('Luz forte!\n\n✔️ Zoom\n\nCompre no site.\n\n#lanterna #mcs #camping');
-    const muitas = Array.from({ length: 40 }, (_, i) => `#t${i}`).join(' ');
-    expect((pdd.montarLegenda(muitas, '', '').match(/#/g) ?? []).length).toBe(30);
+  it('preco e legendas de cada rede', () => {
+    expect(pdd.textoDoPreco({ preco: 1234.5, precoPix: 1197.47 })).toBe('R$ 1.234,50, ou R$ 1.197,47 no Pix');
+    expect(pdd.textoDoPreco({ preco: 35.99, precoPix: 34.91 }, true)).toBe('R$ 35,99  •  Pix R$ 34,91');
+    const l = pdd.montarLegendas('Fio solto? ⚡\n\n🔥 Antichama #fitaisolante', prod('MCSFI20') as any, 'https://mcs.ind.br/produto/MCSFI20', { chamada: 'Compre no site mcs.ind.br ou pelo WhatsApp.', hashtags: '#mcs' });
+    expect(l.legendas.instagram).toContain('💰 R$ 35,99, ou R$ 34,91 no Pix');
+    expect(l.legendas.instagram).toContain('mcs.ind.br (link na bio)');
+    expect(l.legendas.instagram).not.toContain('https://');
+    expect(l.legendas.instagram.endsWith('#fitaisolante #mcs')).toBe(true);
+    expect(l.legendas.facebook).toContain('👉 https://mcs.ind.br/produto/MCSFI20');
+    expect(l.legendas.youtube).toContain('Compre: https://mcs.ind.br/produto/MCSFI20');
+    expect(l.legendas.youtube).toContain('#shorts');
+    expect(l.legendas.tiktok).toBe('Fio solto? ⚡ R$ 35,99, ou R$ 34,91 no Pix no site mcs.ind.br 🛒 #fitaisolante #mcs');
+    expect(l.youtubeTitulo).toBe('Produto MCSFI20 #Shorts');
+    expect(l.tags).toEqual(['fitaisolante', 'mcs']);
   });
 
-  it('fila: mais vendidos primeiro, sem repetir dentro do prazo nem o que ja foi tentado hoje', () => {
-    const agora = new Date('2026-12-17T15:00:00Z');
-    const linhas = [
-      { itemId: 'A', titulo: 'A', unidades30: 5 },
-      { itemId: 'B', titulo: 'B', unidades30: 50 },
-      { itemId: 'C', titulo: 'C', unidades30: 20 },
-      { itemId: 'D', titulo: 'D', unidades30: 30 },
-    ];
-    const p = (itemId: string, estado: any, criadoEm: string) => ({ id: itemId, chat: '42', estado, formato: 'feed', legenda: '', midias: [], criadoEm, quando: criadoEm, automatico: { itemId, titulo: itemId, modo: 'veto' } }) as any;
-    const historico = [
-      p('B', 'publicado', '2026-12-01T21:00:00Z'), // 16 dias: ainda dentro dos 30
-      p('C', 'cancelado', '2026-12-17T12:00:00Z'), // cancelado hoje: fora so hoje
-      p('A', 'publicado', '2026-10-01T21:00:00Z'), // passou do prazo: volta
-    ];
-    expect(pdd.ordenarFila(linhas, historico, agora, 30).map((l) => l.itemId)).toEqual(['D', 'A']);
-    expect(pdd.jaFezHoje(historico, agora)).toBe(true);
-    expect(pdd.jaFezHoje(historico, new Date('2026-12-18T15:00:00Z'))).toBe(false);
+  it('texto sem IA usa as caracteristicas da descricao', () => {
+    expect(pdd.textoSimples(prod('X') as any)).toBe('Produto X\n\n✔️ Antichama\n✔️ Resiste ao sol');
   });
 
-  it('relogio: prepara entre a hora da previa e a do post, uma vez por dia, so nos dias marcados', () => {
+  it('quebra o nome do video em ate 3 linhas', () => {
+    expect(video.quebrarLinhas('Kit 10 Rolos Fita Isolante Antichama 19mm X 20 Metros Preta Preto')).toEqual(['Kit 10 Rolos Fita Isolante', 'Antichama 19mm X 20 Metros', 'Preta Preto']);
+    expect(video.quebrarLinhas('a '.repeat(60), 10, 2)[1].endsWith('…')).toBe(true);
+  });
+
+  it('montagem: um fade por troca e audio mudo do tamanho do video', () => {
+    const a = video.argsDaMontagem('b.png', ['f1.png', 'f2.png'], 'fim.png', 3, 'v.mp4');
+    const filtro = a[a.indexOf('-filter_complex') + 1];
+    expect(filtro.match(/xfade/g)).toHaveLength(2);
+    expect(a).toContain('8.00');
+  });
+
+  it('relogio: entre a previa e o post, uma vez por dia', () => {
     const o = { hora: 18, horaPrevia: 9, modo: 'veto', dias: [0, 1, 2, 3, 4, 5, 6] };
-    const as = (h: number) => new Date(`2026-12-17T${String(h).padStart(2, '0')}:10:00-03:00`);
+    const as = (h: number) => new Date(`2026-12-29T${String(h).padStart(2, '0')}:10:00-03:00`);
     expect(pdd.devePreparar(as(8), [], o, false)).toBe(false);
     expect(pdd.devePreparar(as(9), [], o, false)).toBe(true);
-    expect(pdd.devePreparar(as(17), [], o, false)).toBe(true);
     expect(pdd.devePreparar(as(18), [], o, false)).toBe(false);
     expect(pdd.devePreparar(as(9), [], o, true)).toBe(false);
-    expect(pdd.devePreparar(as(9), [], { ...o, dias: [1] }, false)).toBe(false); // 17/12/2026 e quinta
-    expect(pdd.devePreparar(as(9), [], { ...o, modo: 'automatico' }, false)).toBe(false); // automatico: 1 h antes
-    expect(pdd.devePreparar(as(17), [], { ...o, modo: 'automatico' }, false)).toBe(true);
-    expect(pdd.devePreparar(as(9), [], { ...o, hora: -1 }, false)).toBe(false);
   });
 });
 
-describe('fluxo (modo veto)', () => {
-  it('pula o pausado, usa so as fotos boas, agenda sozinho e manda previa com Trocar/Cancelar', async () => {
-    pdd.startPostDoDia();
-    const r = await pdd.prepararPostDoDia({ quando: new Date(Date.now() + 6 * 3600000) });
-    expect(r).toMatchObject({ preparado: true, itemId: 'MLB1', tipo: 'foto', modo: 'veto', legendaPorIa: false });
-    expect((r.pulados as string[])[0]).toMatch(/paused/);
-    // a .webp vira .jpg; a foto vertical demais fica fora
-    expect(chamadas.some((c) => c.url.endsWith('/a.jpg'))).toBe(true);
-    const previa = doTelegram('sendMessage')[0].corpo;
-    expect(previa.text).toContain('Post do dia');
-    expect(previa.text).toContain('Bateria recarregavel');
-    expect(previa.text).toContain('mcs.ind.br');
-    expect(doTelegram('sendPhoto')[0].corpo.photo).toMatch(/^https:\/\/gerente\.teste\/midia\/[a-f0-9]{32}\.jpg$/);
-    const [trocar, cancelar] = previa.reply_markup.inline_keyboard[0];
-    expect(trocar.text).toContain('Trocar');
-    expect((await post.listarPosts() as any).agendados).toHaveLength(1);
-
-    // Trocar: cancela este e prepara o proximo (MLB3), tambem agendado
-    await post.tratarBotao({ id: 'cb1', data: trocar.callback_data, message: { chat: { id: 42 }, message_id: 900 } });
-    const agendados = (await post.listarPosts() as any).agendados;
-    expect(agendados).toHaveLength(1);
-    expect(agendados[0].postDoDia).toBe('Sensor TPMS');
-
-    // Cancelar o novo: nada agendado, nada publicado
-    const novo = doTelegram('sendMessage').filter((c) => c.corpo.reply_markup).at(-1)!.corpo.reply_markup.inline_keyboard[0][1];
-    await post.tratarBotao({ id: 'cb2', data: novo.callback_data, message: { chat: { id: 42 }, message_id: 900 } });
-    expect((await post.listarPosts() as any).agendados).toHaveLength(0);
-    expect(chamadas.filter((c) => c.url.includes('media_publish'))).toHaveLength(0);
-    expect(cancelar.text).toContain('Cancelar');
+describe('fluxo', () => {
+  it('todas as 4 redes ligadas', () => {
+    expect(pdd.redesAtivas()).toEqual(['instagram', 'facebook', 'tiktok', 'youtube']);
   });
 
-  it('o relogio publica o post do dia na hora', async () => {
-    anuncios = [{ itemId: 'MLB9', titulo: 'Kit', unidades30: 3, video: null }];
-    fichas.MLB9 = { itemId: 'MLB9', titulo: 'Kit Ferramentas', status: 'active', fotos: ['https://http2.mlstatic.com/s.jpg'], beneficiosSugeridos: [] };
+  it('prepara com video das fotos MAIORES do anuncio, agenda e publica nas 4 redes', async () => {
+    pdd.startPostDoDia();
     const r = await pdd.prepararPostDoDia({ quando: new Date(Date.now() + 3600000) });
-    expect(r).toMatchObject({ preparado: true, itemId: 'MLB9' });
+    expect(r).toMatchObject({ preparado: true, codigo: 'B2', video: 'montado com as fotos', link: 'https://site.teste/produto/B2', redes: ['Instagram', 'Facebook', 'TikTok', 'YouTube'] });
+    expect(chamadas.some((c) => c.url.includes('b2-grande.jpg'))).toBe(true);
+    expect((video.gerarVideo as any).mock.calls.at(-1)[0]).toMatchObject({ nome: 'Produto B2', preco: 'R$ 35,99  •  Pix R$ 34,91', site: 'site.teste' });
+    const previa = doTelegram('sendMessage')[0].corpo;
+    expect(previa.text).toContain('Post do dia: Produto B2');
+    expect(previa.text).toContain('Redes: Instagram, Facebook, TikTok, YouTube');
+    expect(doTelegram('sendVideo')[0].corpo.video).toMatch(/^https:\/\/gerente\.teste\/midia\/[a-f0-9]{32}\.mp4$/);
+
     await post.rodarRelogio(Date.now() + 2 * 3600000);
-    expect(chamadas.filter((c) => c.url.includes('media_publish'))).toHaveLength(1);
-    expect(doTelegram('sendMessage').at(-1)!.corpo.text).toContain('https://www.instagram.com/p/DIA/');
+    const reels = chamadas.find((c) => c.url.endsWith('/1789/media'))!;
+    expect(reels.corpo).toMatchObject({ media_type: 'REELS' });
+    expect(reels.corpo.caption).toContain('link na bio');
+    const fb = chamadas.find((c) => c.url.endsWith('/555/videos'))!;
+    expect(fb.corpo.description).toContain('https://site.teste/produto/B2');
+    expect(fb.corpo.file_url).toBe(reels.corpo.video_url);
+    const init = chamadas.find((c) => c.url.endsWith('/video/init/'))!;
+    expect(init.corpo.post_info.privacy_level).toBe('SELF_ONLY');
+    expect(init.corpo.source_info).toMatchObject({ source: 'FILE_UPLOAD', video_size: 16, total_chunk_count: 1 });
+    const yt = chamadas.find((c) => c.url.startsWith('https://www.googleapis.com/upload/youtube'))!;
+    expect(yt.corpo.snippet.title).toBe('Produto B2 #Shorts');
+    const aviso = doTelegram('sendMessage').at(-1)!.corpo.text;
+    expect(aviso).toContain('Post do dia publicado');
+    expect(aviso).toContain('✅ Instagram: https://www.instagram.com/reel/DIA/');
+    expect(aviso).toContain('✅ Facebook: https://www.facebook.com/mcs/videos/fbv1/');
+    expect(aviso).toContain('✅ TikTok (privado');
+    expect(aviso).toContain('✅ YouTube (privado ate a rede aprovar o app): https://www.youtube.com/shorts/yt1');
+  });
+
+  it('usa o video aprovado da aba Videos; uma rede que falha nao derruba as outras', async () => {
+    videoDoAnalytics = { situacao: 'aprovado' };
+    falhaTiktok = true;
+    const r = await pdd.prepararPostDoDia({ codigo: 'B2', quando: new Date(Date.now() + 3600000) });
+    expect(r).toMatchObject({ preparado: true, video: 'da aba Videos (aprovado)' });
+    await post.rodarRelogio(Date.now() + 2 * 3600000);
+    const aviso = doTelegram('sendMessage').at(-1)!.corpo.text;
+    expect(aviso).toContain('❌ TikTok: TikTok: limite de posts do dia');
+    expect(aviso).toContain('✅ YouTube');
+  });
+
+  it('Cancelar no modo veto: nada sai', async () => {
+    await pdd.prepararPostDoDia({ codigo: 'A1', quando: new Date(Date.now() + 3600000) });
+    const cancelar = doTelegram('sendMessage')[0].corpo.reply_markup.inline_keyboard[0][1];
+    await post.tratarBotao({ id: 'cb', data: cancelar.callback_data, message: { chat: { id: 42 }, message_id: 900 } });
+    chamadas.length = 0;
+    await post.rodarRelogio(Date.now() + 2 * 3600000);
+    expect(chamadas.filter((c) => !c.url.includes('telegram'))).toHaveLength(0);
   });
 });

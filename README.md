@@ -1,5 +1,26 @@
-# mcs-gerente — v1.15.0 (2026-12-17)
+# mcs-gerente — v1.16.0 (2026-12-29)
 
+> **v1.16.0:** **post do dia com os produtos do site, em vídeo, em 4 redes.** O produto vem do site mcs.ind.br
+> (`SITE_BASE_URL`, API pública): primeiro os que nunca saíram, lançamentos e destaques na frente, sem repetir em
+> `POST_DIA_REPETIR_DIAS`. O vídeo vertical (1080x1920) é o aprovado na aba Vídeos do ml-analytics quando existe; senão o
+> Gerente monta um com ffmpeg a partir das fotos do anúncio do ML (maiores; sem anúncio, as do site): logo, nome, preço e
+> Pix na faixa laranja, site, e quadro final com WhatsApp. A IA escreve o texto e cada rede recebe a sua legenda com preço,
+> Pix e link do produto. Rede que falha não derruba as outras; o aviso no Telegram traz o link de cada uma.
+> - `POST_DIA_REDES` (padrão `instagram,facebook,tiktok,youtube`; só as configuradas entram), `POST_DIA_SEGUNDOS_POR_FOTO` (3),
+>   `POST_DIA_FONTE` (vazio = DejaVu Sans Bold da imagem), `FFMPEG`.
+> - **Facebook (página):** no mesmo app da Meta, `pages_manage_posts` + `pages_read_engagement`; `FACEBOOK_PAGE_TOKEN`
+>   (token de página, de preferência de usuário do sistema) e `FACEBOOK_PAGE_ID`.
+> - **TikTok:** app em developers.tiktok.com com Login Kit + Content Posting API (Direct Post), escopos `user.info.basic` e
+>   `video.publish`, redirect `BASE_URL/oauth/tiktok/volta`. `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`; entrar uma vez em
+>   `BASE_URL/oauth/tiktok/entrar?key=SERVICE_API_KEY`. Até a TikTok auditar o app o post sai privado
+>   (`TIKTOK_PRIVACIDADE=SELF_ONLY`); depois, `PUBLIC_TO_EVERYONE`.
+> - **YouTube Shorts:** projeto no Google Cloud com a YouTube Data API v3, tela de consentimento (usuário de teste = conta do
+>   canal), ID do cliente OAuth "Aplicativo da Web" com redirect `BASE_URL/oauth/youtube/volta`. `YOUTUBE_CLIENT_ID`,
+>   `YOUTUBE_CLIENT_SECRET`; entrar uma vez em `BASE_URL/oauth/youtube/entrar?key=SERVICE_API_KEY`. Projeto não auditado:
+>   o YouTube deixa o vídeo privado até a auditoria. `YOUTUBE_PRIVACIDADE` (padrão `public`).
+> - Tokens do TikTok e do YouTube ficam em `data/` (volume `/app/data`) e renovam sozinhos. A imagem agora traz `ffmpeg` e
+>   `font-dejavu`. Teste: `GET /debug/post-do-dia?key=...` (redes, fila, histórico; `&preparar=1&codigo=MCSFI20`).
+>
 > **v1.15.0:** **post do dia no Instagram.** Todo dia o Gerente escolhe sozinho um produto entre os mais vendidos dos
 > últimos 30 dias (lista da aba Vídeos do ml-analytics), pulando os pausados no ML e os que já saíram nos últimos 30 dias.
 > Usa o vídeo da aba Vídeos quando ele foi aprovado (vira reels); senão, até 5 fotos do anúncio em carrossel. A IA escreve a

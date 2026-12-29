@@ -3,7 +3,7 @@ import { agendaConfigurada, alterarEvento, cancelarEvento, criarEvento, FUSO, li
 import { acrescentar, buscar, criarNota, lerPagina, notionConfigurado } from '../integracoes/notion';
 import { cancelarAgendado, estadoDaConta, lerQuando, listarPosts, prepararPost } from '../postagens';
 import { instagramConfigurado } from '../integracoes/instagram';
-import { cancelarPostDoDia, filaDoPostDoDia, mudarLegendaDoPostDoDia, prepararPostDoDia } from '../postDoDia';
+import { cancelarPostDoDia, filaDoPostDoDia, mudarLegendaDoPostDoDia, prepararPostDoDia, redesAtivas } from '../postDoDia';
 import { CATEGORIAS, esquecerFato, lembrarFato, listarFatos, ondeFicaAMemoria } from './memoriaLonga';
 
 /**
@@ -21,7 +21,7 @@ export interface ContextoDaFerramenta {
 }
 
 export interface FerramentaPessoal {
-  sistema: 'agenda' | 'notion' | 'memoria' | 'instagram';
+  sistema: 'agenda' | 'notion' | 'memoria' | 'instagram' | 'redes';
   definicao: DefinicaoDeFerramenta;
   executar: (entrada: any, contexto?: ContextoDaFerramenta) => Promise<unknown>;
 }
@@ -292,12 +292,13 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
       return estadoDaConta();
     },
   },
-  // ---------------------------------------------------------------- post do dia (v1.15.0)
+  // ---------------------------------------------------------------- post do dia (v1.14.0)
   {
-    sistema: 'instagram',
+    sistema: 'redes',
     definicao: {
       name: 'post_do_dia_fila',
-      description: 'Post do dia no Instagram (produto escolhido sozinho todo dia): horario, modo, os proximos produtos da fila e o historico. ' +
+      description: 'Post do dia nas redes (produto do site mcs.ind.br escolhido sozinho todo dia, em video, no Instagram, Facebook, TikTok e YouTube): ' +
+        'horario, modo, redes ligadas, os proximos produtos da fila e o historico com os links. ' +
         'Use para "qual o post de hoje?", "quais os proximos?", "o post do dia esta ligado?".',
       input_schema: { type: 'object', properties: {} },
     },
@@ -306,15 +307,15 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
     },
   },
   {
-    sistema: 'instagram',
+    sistema: 'redes',
     definicao: {
       name: 'post_do_dia_preparar',
-      description: 'Prepara AGORA o post do dia (o proximo da fila, ou o anuncio pedido) e manda a previa com os botoes. Use quando o dono pedir ' +
-        '"faz o post do dia agora" ou "posta o produto MLB... hoje". Se ja houver post do dia esperando, cancele antes com post_do_dia_cancelar.',
+      description: 'Prepara AGORA o post do dia (o proximo da fila, ou o produto do site pedido) e manda a previa com o video e os botoes. Use quando o dono pedir ' +
+        '"faz o post do dia agora" ou "posta a fita isolante hoje". Se ja houver post do dia esperando, cancele antes com post_do_dia_cancelar.',
       input_schema: {
         type: 'object',
         properties: {
-          itemId: { type: 'string', description: 'Opcional: id do anuncio no ML (MLB...). Vazio = proximo da fila.' },
+          codigo: { type: 'string', description: 'Opcional: codigo do produto no site (o de mcs.ind.br/produto/CODIGO). Vazio = proximo da fila.' },
           quando: { type: 'string', description: 'Opcional: "YYYY-MM-DDTHH:MM", horario de Brasilia. Vazio = hoje no horario do post do dia.' },
         },
       },
@@ -322,14 +323,14 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
     async executar(e) {
       const quando = e?.quando ? lerQuando(e.quando) : null;
       if (e?.quando && !quando) return { erro: 'Horario invalido. Use "YYYY-MM-DDTHH:MM".' };
-      return prepararPostDoDia({ itemId: e?.itemId ? String(e.itemId) : undefined, quando: quando ?? undefined });
+      return prepararPostDoDia({ codigo: e?.codigo ? String(e.codigo) : undefined, quando: quando ?? undefined });
     },
   },
   {
-    sistema: 'instagram',
+    sistema: 'redes',
     definicao: {
       name: 'post_do_dia_legenda',
-      description: 'Troca a legenda do post do dia que ainda nao saiu (manda a previa de novo). Use quando o dono mandar uma legenda nova ou pedir para mudar a do post do dia.',
+      description: 'Troca a legenda do post do dia que ainda nao saiu (vale para todas as redes; manda a previa de novo). Use quando o dono mandar uma legenda nova ou pedir para mudar a do post do dia.',
       input_schema: { type: 'object', properties: { legenda: { type: 'string' } }, required: ['legenda'] },
     },
     async executar(e, ctx) {
@@ -337,7 +338,7 @@ export const FERRAMENTAS_PESSOAIS: FerramentaPessoal[] = [
     },
   },
   {
-    sistema: 'instagram',
+    sistema: 'redes',
     definicao: {
       name: 'post_do_dia_cancelar',
       description: 'Cancela o post do dia que ainda nao saiu (hoje nao posta; amanha segue normal).',
@@ -358,6 +359,7 @@ export function ferramentasPessoaisAtivas(): { ativas: FerramentaPessoal[]; avis
   if (!notion) avisos.push('O Notion nao esta ligado ao Gerente (faltam NOTION_TOKEN e NOTION_PAGINA). Se pedirem nota no Notion, diga que falta configurar; a memoria de longo prazo fica no arquivo do Gerente.');
   const instagram = instagramConfigurado();
   if (!instagram) avisos.push('O Instagram nao esta ligado ao Gerente (falta INSTAGRAM_TOKEN). Se pedirem para postar, diga que falta configurar.');
-  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : f.sistema === 'instagram' ? instagram : true));
+  const redes = redesAtivas().length > 0;
+  const ativas = FERRAMENTAS_PESSOAIS.filter((f) => (f.sistema === 'agenda' ? agenda : f.sistema === 'notion' ? notion : f.sistema === 'instagram' ? instagram : f.sistema === 'redes' ? redes : true));
   return { ativas, avisos };
 }
