@@ -9,7 +9,7 @@ const numero = (v: string | undefined, padrao: number): number => {
 
 export const config = {
   /** Versao — atualize a cada release. Exibida em /health e no /start do bot. */
-  appVersion: 'gerente v1.15.0 (2026-12-17)',
+  appVersion: 'gerente v1.16.0 (2026-12-29)',
 
   port: Number(process.env.PORT || 3020),
   /** Protege /debug/* deste servico (aceita x-api-key ou ?key=). */
@@ -138,9 +138,38 @@ export const config = {
   /** Fotos do anuncio no carrossel (1 a 10). */
   postDiaFotos: numero(process.env.POST_DIA_FOTOS, 5),
   /** Fecho fixo da legenda. */
-  postDiaChamada: process.env.POST_DIA_CHAMADA || 'Compre no site mcs.ind.br (link na bio) ou no Mercado Livre. Atendimento no WhatsApp 62 9338-6776.',
+  postDiaChamada: process.env.POST_DIA_CHAMADA || 'Compre no site mcs.ind.br ou pelo WhatsApp (62) 9338-6776. Enviamos para todo o Brasil.',
   /** Hashtags fixas (somadas as da IA, ate 30 no total). */
   postDiaHashtags: process.env.POST_DIA_HASHTAGS || '#mcs #mcsimportados',
+  /** v1.16.0: redes do post do dia, na ordem (instagram, facebook, tiktok, youtube). So as configuradas publicam. */
+  postDiaRedes: (process.env.POST_DIA_REDES || 'instagram,facebook,tiktok,youtube').split(',').map((s) => s.trim().toLowerCase()).filter((s) => ['instagram', 'facebook', 'tiktok', 'youtube'].includes(s)),
+  /** Segundos de cada foto no video gerado. */
+  postDiaSegundosPorFoto: numero(process.env.POST_DIA_SEGUNDOS_POR_FOTO, 3),
+  /** Fonte do texto no video (TTF). Vazio = procura a DejaVu Sans Bold. */
+  postDiaFonte: process.env.POST_DIA_FONTE || '',
+  ffmpeg: process.env.FFMPEG || 'ffmpeg',
+
+  // --- Site mcs.ind.br (v1.16.0): de onde vem o produto do dia (API publica, so leitura) --------
+  siteBaseUrl: semBarraFinal(process.env.SITE_BASE_URL || 'https://mcs.ind.br'),
+
+  // --- Facebook (pagina) ------------------------------------------------------------------------
+  /** Token de PAGINA (EAA..., de usuario do sistema do Gerenciador de Negocios nao vence) com pages_manage_posts. */
+  facebookPageToken: (process.env.FACEBOOK_PAGE_TOKEN || '').trim(),
+  facebookPageId: (process.env.FACEBOOK_PAGE_ID || '').trim(),
+
+  // --- TikTok (Content Posting API) ------------------------------------------------------------
+  tiktokClientKey: (process.env.TIKTOK_CLIENT_KEY || '').trim(),
+  tiktokClientSecret: (process.env.TIKTOK_CLIENT_SECRET || '').trim(),
+  /** Ate a TikTok auditar o app, so SELF_ONLY (privado) funciona. Depois: PUBLIC_TO_EVERYONE. */
+  tiktokPrivacidade: (process.env.TIKTOK_PRIVACIDADE || 'SELF_ONLY').trim(),
+  tiktokArquivo: process.env.TIKTOK_ARQUIVO || 'data/tiktok-token.json',
+
+  // --- YouTube (Shorts) -------------------------------------------------------------------------
+  youtubeClientId: (process.env.YOUTUBE_CLIENT_ID || '').trim(),
+  youtubeClientSecret: (process.env.YOUTUBE_CLIENT_SECRET || '').trim(),
+  /** public, unlisted ou private. Projeto do Google ainda nao auditado: o YouTube trava como privado mesmo pedindo public. */
+  youtubePrivacidade: (process.env.YOUTUBE_PRIVACIDADE || 'public').trim(),
+  youtubeArquivo: process.env.YOUTUBE_ARQUIVO || 'data/youtube-token.json',
 
   /** Vigia de logins (v1.4): a cada N minutos confere os logins do ML e do Tiny nos servicos e
    * avisa no Telegram so quando algo muda. 0 desliga. */
